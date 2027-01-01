@@ -185,7 +185,9 @@ class NoteJobTests(unittest.TestCase):
             patch("app._transcribe_bytes", side_effect=[patient, doctor]),
             patch("app._draft_note", return_value="Draft for doctor review."),
         ):
-            service._process_note_job(job_id, b"patient", b"doctor", "auto")
+            service._process_note_job(
+                job_id, b"patient", b"doctor", "auto", 0.0, 0.0
+            )
 
         response = app.test_client().get(f"/api/jobs/{job_id}")
         body = response.get_json()
@@ -193,8 +195,150 @@ class NoteJobTests(unittest.TestCase):
         self.assertEqual(body["status"], "completed")
         self.assertEqual(body["patient_transcript"]["text"], "Patient words")
         self.assertEqual(body["doctor_transcript"]["text"], "Doctor words")
-        self.assertEqual(body["merged_transcript"], "Patient: Patient words\nDoctor: Doctor words")
+        self.assertEqual(
+            body["merged_transcript"],
+            "00:00 Patient: Patient words\n00:00 Doctor: Doctor words",
+        )
         self.assertTrue(body["requires_doctor_review"])
+
+    def test_merge_transcripts_uses_offsets_and_time_order(self):
+        merged = service._merge_transcripts(
+            {
+                "text": "later patient words",
+                "segments": [{"start": 5, "end": 6, "text": "later patient words"}],
+            },
+            {
+                "text": "doctor words",
+                "segments": [{"start": 1, "end": 2, "text": "doctor words"}],
+            },
+            0.0,
+            2.0,
+        )
+        self.assertEqual(
+            merged,
+            "00:03 Doctor: doctor words\n00:05 Patient: later patient words",
+        )
+
+    def test_transcription_failure_keeps_other_side_and_allows_manual_report(self):
+        job_id = "partial-transcription"
+        with service._note_jobs_lock:
+            service._note_jobs[job_id] = {"job_id": job_id, "status": "queued"}
+
+        doctor = {
+            "text": "Doctor words",
+            "language": "en",
+            "segments": [{"start": 0, "end": 1, "text": "Doctor words"}],
+        }
+        with (
+            patch(
+                "app._transcribe_bytes",
+                side_effect=[RuntimeError("decode failure"), doctor],
+            ),
+            patch("app._draft_note", return_value="Transcript template."),
+        ):
+            service._process_note_job(job_id, b"patient", b"doctor", "auto", 0.0, 0.0)
+
+        job = app.test_client().get(f"/api/jobs/{job_id}").get_json()
+        self.assertEqual(job["status"], "completed")
+        self.assertEqual(job["transcription_status"], "partial")
+        self.assertIsNotNone(job["patient_transcription_error"])
+        self.assertEqual(job["doctor_transcript"]["text"], "Doctor words")
+        self.assertEqual(job["draft_report"]["condition"], "Not confirmed")
+
+    def test_one_missing_recording_keeps_the_other_transcript(self):
+        client = app.test_client()
+        with patch.object(service._note_executor, "submit") as submit:
+            response = client.post(
+                "/api/note",
+                data={
+                    "patient_audio": (io.BytesIO(b"patient"), "patient.wav"),
+                    "patient_start_offset_ms": "0",
+                    "doctor_start_offset_ms": "120",
+                },
+                content_type="multipart/form-data",
+            )
+        self.assertEqual(response.status_code, 202)
+        job_id = response.get_json()["job_id"]
+        self.assertEqual(submit.call_args.args[2], b"patient")
+        self.assertIsNone(submit.call_args.args[3])
+        self.assertEqual(submit.call_args.args[5:], (0.0, 0.12))
+        patient = {
+            "text": "Patient words",
+            "language": "en",
+            "segments": [{"start": 1.95, "end": 2.95, "text": "Patient words"}],
+        }
+        with (
+            patch("app._transcribe_bytes", return_value=patient),
+            patch("app._draft_note", return_value="Transcript template."),
+        ):
+            service._process_note_job(job_id, b"patient", None, "auto", 0.0, 0.12)
+
+        job = client.get(f"/api/jobs/{job_id}").get_json()
+        self.assertEqual(job["transcription_status"], "partial")
+        self.assertEqual(job["patient_transcript"]["text"], "Patient words")
+        self.assertIn("Doctor recording was not provided", job["doctor_transcription_error"])
+        self.assertEqual(job["merged_transcript"], "00:01 Patient: Patient words")
+
+    def test_manual_job_and_approval_save_auditable_final_version(self):
+        response = app.test_client().post(
+            "/api/note",
+            data={"lang": "auto"},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 202)
+        job_id = response.get_json()["job_id"]
+        draft = app.test_client().get(f"/api/jobs/{job_id}").get_json()
+        self.assertEqual(draft["status"], "completed")
+        self.assertEqual(draft["report_status"], "draft")
+        self.assertIsNone(draft["final_report"])
+        self.assertIn("recording was not provided", draft["patient_transcription_error"])
+
+        approval = app.test_client().post(
+            f"/api/jobs/{job_id}/approve",
+            json={
+                "doctor_name": "Dr Example",
+                "report": {
+                    "condition": "Burn",
+                    "urgency": "",
+                    "what_happened": "Patient reports a burn.",
+                    "first_aid_given": "Not confirmed",
+                    "advice": "Not confirmed",
+                    "go_to_hospital": "Not confirmed",
+                },
+            },
+        )
+        self.assertEqual(approval.status_code, 200)
+        approved = approval.get_json()
+        self.assertEqual(approved["report_status"], "approved")
+        self.assertEqual(approved["doctor_name"], "Dr Example")
+        self.assertTrue(approved["approved_at"])
+        self.assertEqual(approved["ai_draft"]["condition"], "Not confirmed")
+        self.assertEqual(approved["approved_report"]["urgency"], "Not confirmed")
+        self.assertEqual(approved["final_report"], approved["approved_report"])
+        self.assertFalse(approved["requires_doctor_review"])
+
+    def test_approval_rejects_missing_doctor_or_processing_job(self):
+        client = app.test_client()
+        with patch.object(service._note_executor, "submit"):
+            response = client.post(
+                "/api/note",
+                data={
+                    "patient_audio": (io.BytesIO(b"patient"), "patient.wav"),
+                    "lang": "auto",
+                },
+                content_type="multipart/form-data",
+            )
+        job_id = response.get_json()["job_id"]
+        missing_name = client.post(
+            f"/api/jobs/{job_id}/approve",
+            json={"doctor_name": "", "report": {}},
+        )
+        self.assertEqual(missing_name.status_code, 400)
+        processing = client.post(
+            f"/api/jobs/{job_id}/approve",
+            json={"doctor_name": "Dr Example", "report": {}},
+        )
+        self.assertEqual(processing.status_code, 409)
 
 
 if __name__ == "__main__":

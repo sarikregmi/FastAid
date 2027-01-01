@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 import importlib.util
 import json
+import math
 import os
 import re
 import subprocess
@@ -354,42 +356,122 @@ def _draft_note(patient_text: str, doctor_text: str) -> str:
     )
 
 
+REPORT_FIELDS = (
+    "condition",
+    "urgency",
+    "what_happened",
+    "first_aid_given",
+    "advice",
+    "go_to_hospital",
+)
+
+
+def _empty_report() -> dict[str, str]:
+    return {field: "Not confirmed" for field in REPORT_FIELDS}
+
+
+def _format_transcript_time(seconds: float) -> str:
+    total = max(0, int(seconds))
+    hours, remainder = divmod(total, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return f"{hours:02}:{minutes:02}:{seconds:02}"
+    return f"{minutes:02}:{seconds:02}"
+
+
+def _merge_transcripts(
+    patient: dict, doctor: dict, patient_offset: float, doctor_offset: float
+) -> str:
+    lines = []
+    for speaker, transcript, offset in (
+        ("Patient", patient, patient_offset),
+        ("Doctor", doctor, doctor_offset),
+    ):
+        segments = transcript.get("segments", [])
+        for segment in segments:
+            if not isinstance(segment, dict):
+                continue
+            text = segment.get("text")
+            start = segment.get("start")
+            if not isinstance(text, str) or not text.strip():
+                continue
+            if not isinstance(start, (int, float)) or not math.isfinite(start):
+                continue
+            lines.append((start + offset, speaker, text.strip()))
+        if not segments and isinstance(transcript.get("text"), str):
+            text = transcript["text"].strip()
+            if text:
+                lines.append((offset, speaker, text))
+    lines.sort(key=lambda line: line[0])
+    return "\n".join(
+        f"{_format_transcript_time(start)} {speaker}: {text}"
+        for start, speaker, text in lines
+    )
+
+
 def _process_note_job(
-    job_id: str, patient_audio: bytes, doctor_audio: bytes, language: str
+    job_id: str,
+    patient_audio: bytes | None,
+    doctor_audio: bytes | None,
+    language: str,
+    patient_offset: float,
+    doctor_offset: float,
 ) -> None:
     with _note_jobs_lock:
         _note_jobs[job_id]["status"] = "processing"
-    try:
-        patient = _transcribe_bytes(patient_audio, language)
-        doctor = _transcribe_bytes(doctor_audio, language)
-        merged_transcript = f"Patient: {patient['text']}\nDoctor: {doctor['text']}"
-        with _note_jobs_lock:
-            _note_jobs[job_id].update(
-                {
-                    "patient_transcript": patient,
-                    "doctor_transcript": doctor,
-                    "merged_transcript": merged_transcript,
-                }
+    transcripts = {}
+    errors = {}
+    for speaker, audio in (
+        ("patient", patient_audio),
+        ("doctor", doctor_audio),
+    ):
+        if audio is None:
+            transcripts[speaker] = {"text": "", "language": "unknown", "segments": []}
+            errors[speaker] = (
+                f"{speaker.title()} recording was not provided; enter details manually."
             )
-        draft = _draft_note(patient["text"], doctor["text"])
-        with _note_jobs_lock:
-            _note_jobs[job_id].update(
-                {
-                    "status": "completed",
-                    "draft_note": draft,
-                    "requires_doctor_review": True,
-                }
+            continue
+        try:
+            transcripts[speaker] = _transcribe_bytes(audio, language)
+            errors[speaker] = None
+        except (
+            AIServiceUnavailable,
+            OSError,
+            RuntimeError,
+            ValueError,
+            subprocess.SubprocessError,
+        ):
+            transcripts[speaker] = {"text": "", "language": "unknown", "segments": []}
+            errors[speaker] = (
+                f"{speaker.title()} audio could not be transcribed; "
+                "enter or correct details manually."
             )
-    except AIServiceUnavailable:
-        with _note_jobs_lock:
-            _note_jobs[job_id].update(
-                {"status": "failed", "error": "AI note service is unavailable."}
-            )
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-        with _note_jobs_lock:
-            _note_jobs[job_id].update(
-                {"status": "failed", "error": "Could not transcribe one of the audio files."}
-            )
+
+    patient = transcripts["patient"]
+    doctor = transcripts["doctor"]
+    failures = sum(error is not None for error in errors.values())
+    available_text = bool(patient["text"].strip() or doctor["text"].strip())
+    transcription_status = (
+        "completed" if failures == 0 else "partial" if available_text else "failed"
+    )
+    with _note_jobs_lock:
+        job = _note_jobs[job_id]
+        job.update(
+            {
+                "status": "completed",
+                "transcription_status": transcription_status,
+                "patient_transcript": patient,
+                "doctor_transcript": doctor,
+                "patient_transcription_error": errors["patient"],
+                "doctor_transcription_error": errors["doctor"],
+                "merged_transcript": _merge_transcripts(
+                    patient, doctor, patient_offset, doctor_offset
+                ),
+                "draft_note": _draft_note(patient["text"], doctor["text"]),
+                "draft_report": _empty_report(),
+                "requires_doctor_review": True,
+            }
+        )
 
 
 def _ollama_status() -> dict[str, str]:
@@ -509,35 +591,123 @@ def triage():
 def create_note():
     patient_audio = request.files.get("patient_audio")
     doctor_audio = request.files.get("doctor_audio")
-    if patient_audio is None or doctor_audio is None:
-        return jsonify(
-            {"error": "Upload both patient_audio and doctor_audio files."}
-        ), 400
-
-    patient_bytes = patient_audio.read()
-    doctor_bytes = doctor_audio.read()
-    if not patient_bytes or not doctor_bytes:
-        return jsonify({"error": "Both audio files must contain audio data."}), 400
+    patient_bytes = (
+        patient_audio.read() if patient_audio and patient_audio.filename else None
+    )
+    doctor_bytes = (
+        doctor_audio.read() if doctor_audio and doctor_audio.filename else None
+    )
+    if patient_bytes == b"":
+        return jsonify({"error": "patient_audio must contain audio data."}), 400
+    if doctor_bytes == b"":
+        return jsonify({"error": "doctor_audio must contain audio data."}), 400
 
     language = request.form.get("lang", "auto").lower()
     if language not in {"auto", "ne", "en"}:
         return jsonify({"error": "lang must be one of: ne, en, auto."}), 400
 
+    offsets = {}
+    for field in ("patient_start_offset_ms", "doctor_start_offset_ms"):
+        raw_value = request.form.get(field, "0")
+        try:
+            offset = float(raw_value) / 1000
+        except ValueError:
+            return jsonify({"error": f"{field} must be a non-negative number."}), 400
+        if not math.isfinite(offset) or offset < 0 or offset > 86400:
+            return jsonify({"error": f"{field} must be between 0 and 86400000."}), 400
+        offsets[field] = offset
+
     job_id = uuid4().hex
+    initial_status = (
+        "completed" if patient_bytes is None and doctor_bytes is None else "queued"
+    )
     with _note_jobs_lock:
         _note_jobs[job_id] = {
             "job_id": job_id,
-            "status": "queued",
+            "status": initial_status,
+            "transcription_status": "failed" if initial_status == "completed" else "pending",
             "patient_transcript": None,
             "doctor_transcript": None,
             "merged_transcript": "",
             "draft_note": "",
+            "draft_report": _empty_report(),
+            "report_status": "draft",
+            "doctor_name": None,
+            "approved_at": None,
+            "ai_draft": None,
+            "ai_draft_note": None,
+            "approved_report": None,
+            "final_report": None,
+            "patient_transcription_error": (
+                "Patient recording was not provided; enter details manually."
+                if patient_bytes is None and doctor_bytes is None
+                else None
+            ),
+            "doctor_transcription_error": (
+                "Doctor recording was not provided; enter details manually."
+                if patient_bytes is None and doctor_bytes is None
+                else None
+            ),
             "requires_doctor_review": True,
         }
-    _note_executor.submit(
-        _process_note_job, job_id, patient_bytes, doctor_bytes, language
-    )
-    return jsonify({"job_id": job_id, "status": "queued"}), 202
+    if patient_bytes is not None or doctor_bytes is not None:
+        _note_executor.submit(
+            _process_note_job,
+            job_id,
+            patient_bytes,
+            doctor_bytes,
+            language,
+            offsets["patient_start_offset_ms"],
+            offsets["doctor_start_offset_ms"],
+        )
+    return jsonify({"job_id": job_id, "status": initial_status}), 202
+
+
+@app.post("/api/jobs/<job_id>/approve")
+def approve_note(job_id: str):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Send a JSON object with doctor_name and report."}), 400
+
+    doctor_name = payload.get("doctor_name")
+    if (
+        not isinstance(doctor_name, str)
+        or not doctor_name.strip()
+        or len(doctor_name.strip()) > 200
+    ):
+        return jsonify({"error": "doctor_name must contain 1 to 200 characters."}), 400
+    submitted_report = payload.get("report")
+    if not isinstance(submitted_report, dict):
+        return jsonify({"error": "report must be an object containing the six review fields."}), 400
+
+    approved_report = {}
+    for field in REPORT_FIELDS:
+        value = submitted_report.get(field, "")
+        if not isinstance(value, str) or len(value) > 5000:
+            return jsonify({"error": f"report.{field} must be a string of at most 5000 characters."}), 400
+        approved_report[field] = value.strip() or "Not confirmed"
+
+    with _note_jobs_lock:
+        job = _note_jobs.get(job_id)
+        if job is None:
+            return jsonify({"error": "Job not found."}), 404
+        if job["status"] not in {"completed", "failed"}:
+            return jsonify({"error": "Wait for transcription to finish before approving."}), 409
+        if job["report_status"] == "approved":
+            return jsonify({"error": "This report has already been approved."}), 409
+        job.update(
+            {
+                "report_status": "approved",
+                "doctor_name": doctor_name.strip(),
+                "approved_at": datetime.now(timezone.utc).isoformat(),
+                "ai_draft": dict(job["draft_report"]),
+                "ai_draft_note": job["draft_note"],
+                "approved_report": approved_report,
+                "final_report": dict(approved_report),
+                "requires_doctor_review": False,
+            }
+        )
+        return jsonify(job)
 
 
 @app.get("/api/jobs/<job_id>")

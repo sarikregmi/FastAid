@@ -5,12 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>FastAid AI voice test</title>
     <style>
-      body { font: 16px system-ui, sans-serif; margin: 2rem auto; max-width: 46rem; padding: 0 1rem; }
+      body { font: 16px system-ui, sans-serif; margin: 2rem auto; max-width: 64rem; padding: 0 1rem; }
       button, select, input { font: inherit; margin: 0.3rem 0.5rem 0.3rem 0; }
       button { padding: 0.45rem 0.8rem; }
       audio { display: block; margin: 1rem 0; width: min(100%, 32rem); }
       pre { background: #f2f4f7; overflow-wrap: anywhere; padding: 1rem; white-space: pre-wrap; }
       .status { margin: 0.4rem 0; }
+      .review-grid { display: grid; gap: 1.5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .review-grid > section, .review-grid > form { min-width: 0; }
+      .field { display: block; margin: 0.8rem 0; }
+      .field textarea, .field input { box-sizing: border-box; display: block; margin-top: 0.25rem; width: 100%; }
+      .draft-badge { background: #fff1c2; display: inline-block; font-weight: 700; padding: 0.2rem 0.5rem; }
+      @media (max-width: 44rem) { .review-grid { grid-template-columns: 1fr; } }
     </style>
   </head>
   <body>
@@ -51,18 +57,60 @@
     </section>
 
     <section aria-labelledby="note-heading">
-      <h2 id="note-heading">Two-person draft note</h2>
-      <p>Only record after both people agree. Upload the two separate recordings.</p>
+      <h2 id="note-heading">End-of-session doctor review</h2>
+      <p>Get consent from both people before recording. Keep patient and doctor audio separate.</p>
+      <label><input id="consent" type="checkbox"> Both people consented to recording.</label>
       <p><label for="patient-audio">Patient audio:</label>
         <input id="patient-audio" type="file" accept="audio/*,.webm,.mp4"></p>
+      <audio id="patient-playback" controls hidden aria-label="Patient recording"></audio>
+      <label for="patient-offset">Patient start offset (ms from first recording):</label>
+      <input id="patient-offset" type="number" min="0" value="0">
       <p><label for="doctor-audio">Doctor audio:</label>
         <input id="doctor-audio" type="file" accept="audio/*,.webm,.mp4"></p>
-      <button id="create-note" type="button">Create draft note</button>
+      <audio id="doctor-playback" controls hidden aria-label="Doctor recording"></audio>
+      <label for="doctor-offset">Doctor start offset (ms from first recording):</label>
+      <input id="doctor-offset" type="number" min="0" value="0">
+      <p><button id="create-note" type="button">Prepare review</button></p>
       <p id="note-status" class="status" role="status"></p>
-      <h3>Separate transcript, patient first</h3>
-      <pre id="note-transcript">No note job yet.</pre>
-      <h3>Draft for doctor review</h3>
-      <pre id="note-draft">No draft yet.</pre>
+      <section id="review" hidden aria-labelledby="review-heading">
+        <h3 id="review-heading"><span id="report-status" class="draft-badge">DRAFT: NOT REVIEWED</span> Doctor review</h3>
+        <p>Emergency alerts are separate and should not wait for this report. Approval means reviewed, not guaranteed correct.</p>
+        <div class="review-grid">
+          <section aria-labelledby="transcript-heading">
+            <h4 id="transcript-heading">Conversation transcript by time</h4>
+            <p id="patient-transcription-error" class="status"></p>
+            <p id="doctor-transcription-error" class="status"></p>
+            <pre id="note-transcript">No transcript yet.</pre>
+          </section>
+          <form id="report-form">
+            <h4>Editable report</h4>
+            <label class="field" for="condition">Condition
+              <textarea id="condition" rows="2">Not confirmed</textarea>
+            </label>
+            <label class="field" for="urgency">Urgency
+              <textarea id="urgency" rows="2">Not confirmed</textarea>
+            </label>
+            <label class="field" for="what-happened">What happened
+              <textarea id="what-happened" rows="3">Not confirmed</textarea>
+            </label>
+            <label class="field" for="first-aid-given">First aid given
+              <textarea id="first-aid-given" rows="2">Not confirmed</textarea>
+            </label>
+            <label class="field" for="advice">Advice
+              <textarea id="advice" rows="2">Not confirmed</textarea>
+            </label>
+            <label class="field" for="go-to-hospital">Go to hospital?
+              <textarea id="go-to-hospital" rows="2">Not confirmed</textarea>
+            </label>
+            <label class="field" for="doctor-name">Doctor name
+              <input id="doctor-name" required maxlength="200" autocomplete="name">
+            </label>
+            <button id="approve-report" type="submit">Approve report</button>
+            <p id="approval-meta" class="status" role="status"></p>
+            <pre id="final-report" hidden></pre>
+          </form>
+        </div>
+      </section>
     </section>
 
     <p>Every transcript is for testing only and must be checked by a doctor.</p>
@@ -81,10 +129,45 @@
       const triageResult = document.querySelector("#triage-result");
       const patientAudio = document.querySelector("#patient-audio");
       const doctorAudio = document.querySelector("#doctor-audio");
+      patientAudio.addEventListener("change", () => {
+        if (patientPlaybackUrl) URL.revokeObjectURL(patientPlaybackUrl);
+        const file = patientAudio.files[0];
+        patientPlayback.hidden = !file;
+        if (file) {
+          patientPlaybackUrl = URL.createObjectURL(file);
+          patientPlayback.src = patientPlaybackUrl;
+        }
+      });
+      doctorAudio.addEventListener("change", () => {
+        if (doctorPlaybackUrl) URL.revokeObjectURL(doctorPlaybackUrl);
+        const file = doctorAudio.files[0];
+        doctorPlayback.hidden = !file;
+        if (file) {
+          doctorPlaybackUrl = URL.createObjectURL(file);
+          doctorPlayback.src = doctorPlaybackUrl;
+        }
+      });
       const createNoteButton = document.querySelector("#create-note");
       const noteStatus = document.querySelector("#note-status");
       const noteTranscript = document.querySelector("#note-transcript");
-      const noteDraft = document.querySelector("#note-draft");
+      const reviewSection = document.querySelector("#review");
+      const reportStatus = document.querySelector("#report-status");
+      const reportForm = document.querySelector("#report-form");
+      const approvalMeta = document.querySelector("#approval-meta");
+      const finalReport = document.querySelector("#final-report");
+      const patientPlayback = document.querySelector("#patient-playback");
+      const doctorPlayback = document.querySelector("#doctor-playback");
+      const reportFieldIds = {
+        condition: "condition",
+        urgency: "urgency",
+        what_happened: "what-happened",
+        first_aid_given: "first-aid-given",
+        advice: "advice",
+        go_to_hospital: "go-to-hospital",
+      };
+      let noteJobId = null;
+      let patientPlaybackUrl = null;
+      let doctorPlaybackUrl = null;
       let selectedAudio = null;
       let recorder = null;
       let recordingChunks = [];
@@ -180,43 +263,107 @@
       createNoteButton.addEventListener("click", async () => {
         const patientFile = patientAudio.files[0];
         const doctorFile = doctorAudio.files[0];
-        if (!patientFile || !doctorFile) {
-          noteStatus.textContent = "Choose both the patient and doctor audio files.";
+        if (!document.querySelector("#consent").checked) {
+          noteStatus.textContent = "Confirm both people consented before continuing.";
           return;
         }
         const form = new FormData();
-        form.append("patient_audio", patientFile, patientFile.name);
-        form.append("doctor_audio", doctorFile, doctorFile.name);
+        if (patientFile) form.append("patient_audio", patientFile, patientFile.name);
+        if (doctorFile) form.append("doctor_audio", doctorFile, doctorFile.name);
         form.append("lang", document.querySelector("#language").value);
+        form.append("patient_start_offset_ms", document.querySelector("#patient-offset").value);
+        form.append("doctor_start_offset_ms", document.querySelector("#doctor-offset").value);
+        noteJobId = null;
+        for (const control of reportForm.elements) control.disabled = false;
+        reportForm.reset();
+        approvalMeta.textContent = "";
+        finalReport.hidden = true;
         createNoteButton.disabled = true;
-        noteStatus.textContent = "Creating draft...";
-        noteTranscript.textContent = "Waiting for both transcripts...";
-        noteDraft.textContent = "Waiting for doctor-review draft...";
+        noteStatus.textContent = "Preparing review...";
+        reviewSection.hidden = true;
+        noteTranscript.textContent = "Waiting for transcripts...";
         const startedAt = performance.now();
         try {
           const response = await fetch("/api/note", { method: "POST", body: form });
           const created = await response.json();
           if (!response.ok) throw new Error(created.error || `Request failed (${response.status}).`);
+          noteJobId = created.job_id;
+          let job = created;
           const deadline = Date.now() + 120000;
-          while (Date.now() < deadline) {
+          while (job.status === "queued" || job.status === "processing") {
+            if (Date.now() >= deadline) throw new Error("Note job timed out.");
             await new Promise((resolve) => setTimeout(resolve, 600));
-            const jobResponse = await fetch(`/api/jobs/${encodeURIComponent(created.job_id)}`);
-            const job = await jobResponse.json();
+            const jobResponse = await fetch(`/api/jobs/${encodeURIComponent(noteJobId)}`);
+            job = await jobResponse.json();
             if (!jobResponse.ok) throw new Error(job.error || "Could not read note job.");
-            noteTranscript.textContent = job.merged_transcript || "Transcripts are being prepared...";
-            if (job.status === "completed") {
-              noteDraft.textContent = job.draft_note;
-              noteStatus.textContent = `Finished in ${Math.round(performance.now() - startedAt)} ms. Doctor review is required.`;
-              return;
-            }
-            if (job.status === "failed") throw new Error(job.error || "Note job failed.");
-            noteStatus.textContent = `Note job: ${job.status}`;
           }
-          throw new Error("Note job timed out.");
+          showReview(job);
+          noteStatus.textContent = `Review ready in ${Math.round(performance.now() - startedAt)} ms. Nothing is final until approved.`;
         } catch (error) {
           noteStatus.textContent = error.message || "Note request failed.";
+          showReview(null);
         } finally {
           createNoteButton.disabled = false;
+        }
+      });
+
+      function showReview(job) {
+        reviewSection.hidden = false;
+        reportStatus.textContent = job?.report_status === "approved"
+          ? "APPROVED"
+          : "DRAFT: NOT REVIEWED";
+        noteTranscript.textContent = job?.merged_transcript || "No transcript available. Enter what is known; leave uncertain details as Not confirmed.";
+        document.querySelector("#patient-transcription-error").textContent =
+          job?.patient_transcription_error || "";
+        document.querySelector("#doctor-transcription-error").textContent =
+          job?.doctor_transcription_error || "";
+        const report = job?.report_status === "approved"
+          ? job.approved_report
+          : job?.draft_report;
+        for (const [field, id] of Object.entries(reportFieldIds)) {
+          const value = report?.[field];
+          if (value) document.querySelector(`#${id}`).value = value;
+        }
+        if (job?.report_status === "approved") {
+          for (const control of reportForm.elements) control.disabled = true;
+          approvalMeta.textContent = `Approved by ${job.doctor_name} at ${job.approved_at}. A doctor review does not guarantee correctness.`;
+          finalReport.hidden = false;
+          finalReport.textContent = JSON.stringify(job.final_report, null, 2);
+        }
+      }
+
+      reportForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!noteJobId) {
+          approvalMeta.textContent = "Create a review job before approving.";
+          return;
+        }
+        const report = Object.fromEntries(
+          Object.entries(reportFieldIds).map(([field, id]) => [
+            field,
+            document.querySelector(`#${id}`).value.trim() || "Not confirmed",
+          ]),
+        );
+        const approveButton = document.querySelector("#approve-report");
+        approveButton.disabled = true;
+        approvalMeta.textContent = "Saving approval...";
+        try {
+          const response = await fetch(`/api/jobs/${encodeURIComponent(noteJobId)}/approve`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              doctor_name: document.querySelector("#doctor-name").value,
+              report,
+            }),
+          });
+          const job = await response.json();
+          if (!response.ok) throw new Error(job.error || `Approval failed (${response.status}).`);
+          showReview(job);
+          approvalMeta.textContent = `Approved by ${job.doctor_name} at ${job.approved_at}. A doctor review does not guarantee correctness.`;
+          noteStatus.textContent = "Approved report saved as final.";
+        } catch (error) {
+          approvalMeta.textContent = error.message || "Could not save approval.";
+          approveButton.disabled = false;
         }
       });
 
