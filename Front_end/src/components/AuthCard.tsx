@@ -20,7 +20,7 @@ interface ConfirmationState {
   licensePreview?: string | null;
 }
 
-const API_URL = 'http://127.0.0.1:5001/api/auth';
+const API_URL = `${window.location.protocol}//${window.location.hostname}:5000/api/auth`;
 
 const DOCTOR_SPECIALIZATIONS = [
   'Emergency Medicine',
@@ -247,6 +247,13 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
 
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
+      return;
+    }
+
+    if (!licenseFile) {
+      setErrors({
+        licenseFile: 'Please upload or capture your original license.',
+      });
       return;
     }
 

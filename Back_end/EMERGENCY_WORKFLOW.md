@@ -6,6 +6,24 @@ The `critical` boolean must come from the triage/dispatcher decision. Location,
 phone, and condition are saved when available.
 
 The backend runs on port `5000`; the AI service remains on port `5001`.
+For LAN testing, run the backend with `HOST=0.0.0.0` and open the frontend
+using this machine's LAN address on port `3000`. The frontend follows the
+current hostname for backend requests. Debug mode is off unless
+`FLASK_DEBUG=1`; use `CORS_ALLOWED_ORIGINS` for custom frontend hostnames.
+Do not use weak demo credentials outside a trusted development network.
+
+## Patient call waiting list
+
+1. `POST /api/waiting-room/` accepts `patient_name`, `patient_phone`, and
+   `call_type` (`audio` or `video`). It returns a private `ticket`; the patient
+   polls `GET /api/waiting-room/status` with the `X-Waiting-Ticket` header.
+2. An authenticated doctor polls `GET /api/waiting-room/`. The queue is oldest
+   first and does not expose patient phone numbers.
+3. `POST /api/waiting-room/<id>/volunteer` lets the doctor claim one request
+   and creates its call room. Only one doctor can claim a request. The patient's
+   status changes to `ACCEPTED` and returns the same room details.
+4. The patient can cancel a waiting request with
+   `POST /api/waiting-room/status/cancel` and the same ticket header.
 
 1. `POST /api/emergencies/` with `critical`, `condition`, and optional
    `patient_name`, `patient_phone`, `location`, and dispatcher `doctor_id`.

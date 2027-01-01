@@ -1,170 +1,157 @@
-import {
-  ArrowLeft,
-  Mic,
-  MicOff,
-  Phone,
-  PhoneCall,
-  PhoneOff,
-  Video,
-  VideoOff,
-} from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Clock, PhoneCall, Video, XCircle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
 
 interface EmergencyCallPageProps {
   onBackHome: () => void;
   onOpenOpd: () => void;
 }
 
-type EmergencyStep = 'form' | 'choose' | 'calling' | 'ended';
-type CallMode = 'video' | 'voice';
+type EmergencyStep = 'form' | 'choose' | 'waiting' | 'calling' | 'ended';
+type CallType = 'audio' | 'video';
 
-const ON_DUTY_DOCTOR = {
-  name: 'Dr. Daniel Okafor',
-  role: 'Emergency Physician · On Duty',
-  hospital: 'City General Hospital · ER Desk',
-  phoneDisplay: '+977 1-422-2911',
-  phoneHref: 'tel:+97714222911',
-};
-
-function formatDuration(totalSeconds: number): string {
-  const mins = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
-  const secs = String(totalSeconds % 60).padStart(2, '0');
-  return `${mins}:${secs}`;
+interface AcceptedCall {
+  call_id: number;
+  room_id: string;
+  room_url: string;
+  call_type: CallType;
+  doctor_name: string;
 }
 
-export function EmergencyCallPage({ onBackHome, onOpenOpd }: EmergencyCallPageProps) {
+const API = `${window.location.protocol}//${window.location.hostname}:5000/api`;
+
+export function EmergencyCallPage({
+  onBackHome,
+  onOpenOpd,
+}: EmergencyCallPageProps) {
   const [step, setStep] = useState<EmergencyStep>('form');
-  const [fullName, setFullName] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [errors, setErrors] = useState<{ fullName?: string; phoneNumber?: string }>({});
-  const [caseId, setCaseId] = useState('');
-
-  const [callMode, setCallMode] = useState<CallMode>('voice');
-  const [callStatus, setCallStatus] = useState<'connecting' | 'connected'>('connecting');
-  const [durationSeconds, setDurationSeconds] = useState(0);
-  const [lastDuration, setLastDuration] = useState(0);
-  const [isMuted, setIsMuted] = useState(false);
-  const [isCameraOff, setIsCameraOff] = useState(false);
-  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
-
-  const localVideoRef = useRef<HTMLVideoElement | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const connectTimerRef = useRef<number | null>(null);
-  const durationTimerRef = useRef<number | null>(null);
-
-  const stopMediaAndTimers = () => {
-    if (connectTimerRef.current !== null) {
-      window.clearTimeout(connectTimerRef.current);
-      connectTimerRef.current = null;
-    }
-    if (durationTimerRef.current !== null) {
-      window.clearInterval(durationTimerRef.current);
-      durationTimerRef.current = null;
-    }
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-      mediaStreamRef.current = null;
-    }
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = null;
-    }
-  };
+  const [patientName, setPatientName] = useState('');
+  const [patientPhone, setPatientPhone] = useState('');
+  const [formError, setFormError] = useState('');
+  const [requestError, setRequestError] = useState('');
+  const [requesting, setRequesting] = useState(false);
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [position, setPosition] = useState<number | null>(null);
+  const [acceptedCall, setAcceptedCall] = useState<AcceptedCall | null>(null);
 
   useEffect(() => {
-    return () => {
-      stopMediaAndTimers();
-    };
-  }, []);
+    if (!ticket || (step !== 'waiting' && step !== 'calling')) return;
 
-  useEffect(() => {
-    if (step === 'calling' && callMode === 'video' && localVideoRef.current && mediaStreamRef.current) {
-      localVideoRef.current.srcObject = mediaStreamRef.current;
-    }
-  }, [step, callMode]);
+    let active = true;
+    let inFlight = false;
+    const pollStatus = async () => {
+      if (inFlight) return;
+      inFlight = true;
 
-  const startCall = async (mode: CallMode) => {
-    stopMediaAndTimers();
-    setCallMode(mode);
-    setCallStatus('connecting');
-    setDurationSeconds(0);
-    setIsMuted(false);
-    setIsCameraOff(false);
-    setMediaNotice(null);
-    setStep('calling');
-
-    // Request camera/microphone when available so video/voice call preview is real
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: mode === 'video',
+        const response = await fetch(`${API}/waiting-room/status`, {
+          headers: { 'X-Waiting-Ticket': ticket },
         });
-        mediaStreamRef.current = stream;
-        if (localVideoRef.current && mode === 'video') {
-          localVideoRef.current.srcObject = stream;
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || 'Could not check the waiting list.');
         }
-      } catch {
-        setMediaNotice(
-          mode === 'video'
-            ? 'Camera or microphone access was not granted. You can still dial the ER desk directly by phone.'
-            : 'Microphone access was not granted. Use the direct phone dial button below to speak with the doctor.'
-        );
+        if (!active) return;
+
+        if (data.status === 'WAITING') setPosition(data.position);
+        if (data.status === 'ACCEPTED' && data.call && step === 'waiting') {
+          setAcceptedCall(data.call);
+          setStep('calling');
+        }
+        if (data.status === 'COMPLETED') setStep('ended');
+      } catch (error) {
+        if (active) {
+          setRequestError(
+            error instanceof Error ? error.message : 'Could not check the waiting list.'
+          );
+        }
+      } finally {
+        inFlight = false;
       }
-    }
+    };
 
-    connectTimerRef.current = window.setTimeout(() => {
-      setCallStatus('connected');
-      durationTimerRef.current = window.setInterval(() => {
-        setDurationSeconds((prev) => prev + 1);
-      }, 1000);
-    }, 1400);
-  };
+    void pollStatus();
+    const interval = window.setInterval(() => void pollStatus(), 3000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [step, ticket]);
 
-  const handleToggleMute = () => {
-    const nextMuted = !isMuted;
-    setIsMuted(nextMuted);
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getAudioTracks().forEach((track) => {
-        track.enabled = !nextMuted;
-      });
-    }
-  };
-
-  const handleToggleCamera = () => {
-    const nextOff = !isCameraOff;
-    setIsCameraOff(nextOff);
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getVideoTracks().forEach((track) => {
-        track.enabled = !nextOff;
-      });
-    }
-  };
-
-  const handleEndCall = () => {
-    setLastDuration(durationSeconds);
-    stopMediaAndTimers();
-    setStep('ended');
-  };
-
-  const handleSubmitDetails = (e: React.FormEvent) => {
-    e.preventDefault();
-    const nextErrors: { fullName?: string; phoneNumber?: string } = {};
-
-    if (fullName.trim().length < 2) {
-      nextErrors.fullName = 'Please enter your full name.';
-    }
-    if (phoneNumber.replace(/\D/g, '').length < 7) {
-      nextErrors.phoneNumber = 'Please enter a valid phone number.';
-    }
-
-    if (Object.keys(nextErrors).length > 0) {
-      setErrors(nextErrors);
+  const handleSubmitDetails = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (patientName.trim().length < 2) {
+      setFormError('Please enter your full name.');
       return;
     }
-
-    setErrors({});
-    setCaseId(`EMG-${Math.floor(100000 + Math.random() * 900000)}`);
+    if (patientPhone.replace(/\D/g, '').length < 7) {
+      setFormError('Please enter a valid phone number.');
+      return;
+    }
+    setFormError('');
     setStep('choose');
+  };
+
+  const requestCall = async (callType: CallType) => {
+    setRequesting(true);
+    setRequestError('');
+    try {
+      const response = await fetch(`${API}/waiting-room/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          patient_name: patientName.trim(),
+          patient_phone: patientPhone.trim(),
+          call_type: callType,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Could not join the waiting list.');
+      }
+      setTicket(data.ticket);
+      setPosition(1);
+      setStep('waiting');
+    } catch (error) {
+      setRequestError(
+        error instanceof Error ? error.message : 'Could not join the waiting list.'
+      );
+    } finally {
+      setRequesting(false);
+    }
+  };
+
+  const cancelRequest = async (goHome = false) => {
+    if (!ticket) {
+      if (goHome) onBackHome();
+      else setStep('choose');
+      return;
+    }
+    try {
+      const response = await fetch(`${API}/waiting-room/status/cancel`, {
+        method: 'POST',
+        headers: { 'X-Waiting-Ticket': ticket },
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Could not cancel this request.');
+      }
+      setTicket(null);
+      if (goHome) onBackHome();
+      else setStep('choose');
+      setRequestError('');
+    } catch (error) {
+      setRequestError(
+        error instanceof Error ? error.message : 'Could not cancel this request.'
+      );
+    }
+  };
+
+  const backToHome = () => {
+    if (step === 'waiting') {
+      void cancelRequest(true);
+      return;
+    }
+    onBackHome();
   };
 
   return (
@@ -172,91 +159,57 @@ export function EmergencyCallPage({ onBackHome, onOpenOpd }: EmergencyCallPagePr
       <div className="mx-auto max-w-[680px] px-6 lg:px-8">
         <button
           type="button"
-          onClick={() => {
-            stopMediaAndTimers();
-            onBackHome();
-          }}
+          onClick={backToHome}
           className="mb-8 inline-flex items-center gap-1.5 text-sm font-medium text-[#525866] transition-colors hover:text-[#111827]"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Home
+          {step === 'waiting' ? 'Cancel and go home' : 'Back to Home'}
         </button>
 
-        {/* STEP 1: Name & Phone Number ONLY */}
         {step === 'form' && (
           <section className="rounded-2xl border border-[#d0d5dd] bg-white p-7 sm:p-10">
             <h1 className="text-[clamp(1.65rem,3vw,2.15rem)] leading-[1.15] font-semibold tracking-[-0.025em] text-[#111827]">
-              Emergency doctor help
+              Request emergency doctor help
             </h1>
             <p className="mt-3 max-w-[46ch] text-sm leading-relaxed text-[#525866]">
-              Enter your name and phone number. On the next screen, choose Video Call or Voice Call
-              to connect straight with an on-duty doctor.
+              Add your contact details. You will wait until a doctor volunteers to take your call.
             </p>
 
             <form onSubmit={handleSubmitDetails} noValidate className="mt-8 space-y-5">
               <div>
-                <label
-                  htmlFor="emgCallName"
-                  className="mb-1.5 block text-sm font-medium text-[#111827]"
-                >
+                <label htmlFor="emergencyName" className="mb-1.5 block text-sm font-medium">
                   Full name
                 </label>
                 <input
-                  id="emgCallName"
+                  id="emergencyName"
                   type="text"
                   autoComplete="name"
-                  value={fullName}
-                  onChange={(e) => {
-                    setFullName(e.target.value);
-                    if (errors.fullName) setErrors((prev) => ({ ...prev, fullName: undefined }));
-                  }}
+                  value={patientName}
+                  onChange={(event) => setPatientName(event.target.value)}
                   placeholder="Enter your full name"
-                  className={`min-h-[48px] w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-[#111827] placeholder:text-[#98a2b3] transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#b91c1c] ${
-                    errors.fullName ? 'border-[#b91c1c]' : 'border-[#d0d5dd]'
-                  }`}
+                  className="min-h-[48px] w-full rounded-lg border border-[#d0d5dd] bg-white px-3.5 py-2.5 text-sm focus-visible:outline-2 focus-visible:outline-[#b91c1c]"
                 />
-                {errors.fullName && (
-                  <p role="alert" className="mt-1.5 text-xs text-[#b91c1c]">
-                    {errors.fullName}
-                  </p>
-                )}
               </div>
-
               <div>
-                <label
-                  htmlFor="emgCallPhone"
-                  className="mb-1.5 block text-sm font-medium text-[#111827]"
-                >
+                <label htmlFor="emergencyPhone" className="mb-1.5 block text-sm font-medium">
                   Phone number
                 </label>
                 <input
-                  id="emgCallPhone"
+                  id="emergencyPhone"
                   type="tel"
                   autoComplete="tel"
-                  value={phoneNumber}
-                  onChange={(e) => {
-                    setPhoneNumber(e.target.value);
-                    if (errors.phoneNumber) {
-                      setErrors((prev) => ({ ...prev, phoneNumber: undefined }));
-                    }
-                  }}
+                  value={patientPhone}
+                  onChange={(event) => setPatientPhone(event.target.value)}
                   placeholder="+977 9800000000"
-                  className={`min-h-[48px] w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-[#111827] placeholder:text-[#98a2b3] transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#b91c1c] ${
-                    errors.phoneNumber ? 'border-[#b91c1c]' : 'border-[#d0d5dd]'
-                  }`}
+                  className="min-h-[48px] w-full rounded-lg border border-[#d0d5dd] bg-white px-3.5 py-2.5 text-sm focus-visible:outline-2 focus-visible:outline-[#b91c1c]"
                 />
-                {errors.phoneNumber && (
-                  <p role="alert" className="mt-1.5 text-xs text-[#b91c1c]">
-                    {errors.phoneNumber}
-                  </p>
-                )}
               </div>
-
+              {formError && <p role="alert" className="text-sm text-[#b91c1c]">{formError}</p>}
               <button
                 type="submit"
-                className="mt-2 inline-flex min-h-[50px] w-full items-center justify-center rounded-lg bg-[#b91c1c] px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#991b1b]"
+                className="inline-flex min-h-[50px] w-full items-center justify-center rounded-lg bg-[#b91c1c] px-6 py-3 text-sm font-semibold text-white hover:bg-[#991b1b]"
               >
-                Continue to Contact Doctor
+                Continue
               </button>
             </form>
 
@@ -267,210 +220,152 @@ export function EmergencyCallPage({ onBackHome, onOpenOpd }: EmergencyCallPagePr
           </section>
         )}
 
-        {/* STEP 2: Choose Video Call or Voice Call */}
         {step === 'choose' && (
           <section className="rounded-2xl border border-[#d0d5dd] bg-white p-7 sm:p-10">
-            <p className="text-xs font-medium text-[#525866] tabular-nums">
-              {fullName.trim()} · {phoneNumber.trim()} · {caseId}
+            <p className="text-xs font-medium text-[#525866]">
+              {patientName.trim()} · {patientPhone.trim()}
             </p>
-            <h1 className="mt-2 text-[clamp(1.65rem,3vw,2.15rem)] leading-[1.15] font-semibold tracking-[-0.025em] text-[#111827]">
-              How would you like to contact the doctor?
+            <h1 className="mt-2 text-2xl font-semibold text-[#111827]">
+              Choose how you would like to talk
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-[#525866]">
-              {ON_DUTY_DOCTOR.name} · {ON_DUTY_DOCTOR.hospital}
+              Your request goes into the doctor queue. The call starts only after a doctor volunteers.
             </p>
-
+            {requestError && <p role="alert" className="mt-4 text-sm text-[#b91c1c]">{requestError}</p>}
             <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <button
                 type="button"
-                onClick={() => startCall('video')}
-                className="group flex flex-col justify-between rounded-xl border border-[#d0d5dd] bg-[#fafbfc] p-6 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#b91c1c] hover:bg-[#fef2f2]"
+                disabled={requesting}
+                onClick={() => void requestCall('video')}
+                className="group rounded-xl border border-[#d0d5dd] bg-[#fafbfc] p-6 text-left hover:border-[#b91c1c] hover:bg-[#fef2f2] disabled:opacity-50"
               >
                 <Video className="h-6 w-6 text-[#b91c1c]" />
-                <div className="mt-6">
-                  <span className="block text-base font-semibold text-[#111827] group-hover:text-[#991b1b]">
-                    Video Call
-                  </span>
-                  <span className="mt-1 block text-xs leading-relaxed text-[#525866]">
-                    Start a live video consultation so the doctor can assess visibly.
-                  </span>
-                </div>
+                <span className="mt-6 block font-semibold text-[#111827]">Video call</span>
+                <span className="mt-1 block text-xs text-[#525866]">
+                  Join the waiting list for a video consultation.
+                </span>
               </button>
-
               <button
                 type="button"
-                onClick={() => startCall('voice')}
-                className="group flex flex-col justify-between rounded-xl border border-[#d0d5dd] bg-[#fafbfc] p-6 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[#0f766e] hover:bg-[#f0fdfa]"
+                disabled={requesting}
+                onClick={() => void requestCall('audio')}
+                className="group rounded-xl border border-[#d0d5dd] bg-[#fafbfc] p-6 text-left hover:border-[#0f766e] hover:bg-[#f0fdfa] disabled:opacity-50"
               >
                 <PhoneCall className="h-6 w-6 text-[#0f766e]" />
-                <div className="mt-6">
-                  <span className="block text-base font-semibold text-[#111827] group-hover:text-[#115e59]">
-                    Voice Call
-                  </span>
-                  <span className="mt-1 block text-xs leading-relaxed text-[#525866]">
-                    Speak immediately over audio or dial the ER desk phone directly.
-                  </span>
-                </div>
+                <span className="mt-6 block font-semibold text-[#111827]">Voice call</span>
+                <span className="mt-1 block text-xs text-[#525866]">
+                  Join the waiting list for an audio consultation.
+                </span>
               </button>
             </div>
-
-            <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-[#e4e7ec] pt-5 text-sm">
-              <a
-                href={ON_DUTY_DOCTOR.phoneHref}
-                className="inline-flex items-center gap-2 font-semibold text-[#b91c1c] hover:underline"
-              >
-                <Phone className="h-4 w-4" />
-                Dial {ON_DUTY_DOCTOR.phoneDisplay}
-              </a>
-              <button
-                type="button"
-                onClick={() => setStep('form')}
-                className="text-xs font-medium text-[#525866] hover:text-[#111827]"
-              >
-                Edit details
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setStep('form')}
+              className="mt-6 text-xs font-medium text-[#525866] hover:text-[#111827]"
+            >
+              Edit details
+            </button>
           </section>
         )}
 
-        {/* STEP 3: Connecting / Connected Call Stage */}
-        {step === 'calling' && (
-          <section className="overflow-hidden rounded-2xl border border-[#d0d5dd] bg-white">
-            <div className="bg-[#111827] p-7 text-white sm:p-10">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs font-medium text-[#cbd5e1] tabular-nums">
-                    {callMode === 'video' ? 'Video Call' : 'Voice Call'} · {caseId}
-                  </p>
-                  <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-                    {ON_DUTY_DOCTOR.name}
-                  </h1>
-                  <p className="mt-1 text-sm text-[#cbd5e1]">{ON_DUTY_DOCTOR.hospital}</p>
-                </div>
-
-                <div className="text-right">
-                  <span className="block text-xs text-[#cbd5e1]">
-                    {callStatus === 'connecting' ? 'Connecting...' : 'Connected'}
-                  </span>
-                  <strong className="mt-1 block font-mono text-lg font-semibold tabular-nums">
-                    {callStatus === 'connecting' ? '00:00' : formatDuration(durationSeconds)}
-                  </strong>
-                </div>
-              </div>
-
-              {callMode === 'video' && (
-                <div className="mt-7 overflow-hidden rounded-xl bg-[#1f2937]">
-                  <video
-                    ref={localVideoRef}
-                    autoPlay
-                    muted
-                    playsInline
-                    className={`aspect-[16/9] w-full object-cover ${isCameraOff ? 'hidden' : 'block'}`}
-                  />
-                  {isCameraOff && (
-                    <div className="flex aspect-[16/9] w-full items-center justify-center text-sm text-[#cbd5e1]">
-                      Camera paused
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {mediaNotice && (
-                <p className="mt-5 rounded-lg bg-white/10 px-4 py-3 text-xs leading-relaxed text-[#e2e8f0]">
-                  {mediaNotice}
-                </p>
-              )}
-
-              <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleToggleMute}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-white/12 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/20"
-                >
-                  {isMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                  {isMuted ? 'Unmute' : 'Mute'}
-                </button>
-
-                {callMode === 'video' ? (
-                  <button
-                    type="button"
-                    onClick={handleToggleCamera}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-white/12 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/20"
-                  >
-                    {isCameraOff ? <VideoOff className="h-4 w-4" /> : <Video className="h-4 w-4" />}
-                    {isCameraOff ? 'Camera On' : 'Camera Off'}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => startCall('video')}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-white/12 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/20"
-                  >
-                    <Video className="h-4 w-4" />
-                    Switch to Video
-                  </button>
-                )}
-
-                <a
-                  href={ON_DUTY_DOCTOR.phoneHref}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-white/12 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/20"
-                >
-                  <Phone className="h-4 w-4" />
-                  Dial Phone
-                </a>
-
-                <button
-                  type="button"
-                  onClick={handleEndCall}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#b91c1c] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#991b1b]"
-                >
-                  <PhoneOff className="h-4 w-4" />
-                  End Call
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 px-7 py-4 text-xs text-[#525866] sm:px-10">
-              <span>Patient: {fullName.trim()}</span>
-              <span className="font-mono tabular-nums">{phoneNumber.trim()}</span>
-            </div>
-          </section>
-        )}
-
-        {/* STEP 4: Call Ended Summary */}
-        {step === 'ended' && (
-          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-7 sm:p-10">
-            <p className="text-xs font-medium text-[#525866] tabular-nums">
-              Call ended · {formatDuration(lastDuration)} · {caseId}
-            </p>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[#111827]">
-              Session completed
+        {step === 'waiting' && (
+          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-7 text-center sm:p-10" aria-live="polite">
+            <Clock className="mx-auto h-10 w-10 animate-pulse text-[#0f766e]" />
+            <h1 className="mt-5 text-2xl font-semibold text-[#111827]">
+              Waiting for a doctor
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-[#525866]">
-              If you need to speak with {ON_DUTY_DOCTOR.name} again or visit the hospital in person,
-              you can reconnect below.
+              Your request is in the waiting list. A doctor will press “I will volunteer” before the
+              call starts. Keep this page open.
             </p>
+            {position !== null && (
+              <p className="mt-5 font-semibold text-[#0f766e]">
+                Queue position: {position}
+              </p>
+            )}
+            {requestError && <p role="alert" className="mt-4 text-sm text-[#b91c1c]">{requestError}</p>}
+            <button
+              type="button"
+              onClick={() => void cancelRequest()}
+              className="mt-7 inline-flex items-center gap-2 rounded-lg border border-[#d0d5dd] px-4 py-2.5 text-sm font-medium text-[#525866] hover:bg-gray-50"
+            >
+              <XCircle className="h-4 w-4" />
+              Cancel request
+            </button>
+          </section>
+        )}
 
-            <div className="mt-8 flex flex-wrap gap-3">
+        {step === 'calling' && acceptedCall && (
+          <section className="overflow-hidden rounded-2xl border border-[#d0d5dd] bg-white">
+            <div className="p-6 sm:p-8">
+              <p className="text-xs font-medium text-[#525866]">
+                {acceptedCall.call_type === 'video' ? 'Video call' : 'Voice call'}
+              </p>
+              <h1 className="mt-2 text-2xl font-semibold text-[#111827]">
+                {acceptedCall.doctor_name} volunteered
+              </h1>
+              <p className="mt-2 text-sm text-[#525866]">
+                Joining the call now. Use the meeting controls to manage your microphone and camera.
+              </p>
+            </div>
+            <div className="px-6 pb-2 sm:px-8">
+              <div className="rounded-xl border border-[#d0d5dd] bg-[#f8fafc] px-6 py-12 text-center">
+                <p className="mx-auto max-w-xl text-sm leading-relaxed text-[#525866]">
+                  Open the meeting in a new tab to avoid browser restrictions on
+                  embedded rooms. If the room also fails there, the public Jitsi
+                  service may be unavailable.
+                </p>
+                <a
+                  href={acceptedCall.room_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-6 inline-flex rounded-lg bg-[#0f766e] px-5 py-3 text-sm font-semibold text-white hover:bg-[#115e59]"
+                >
+                  Open meeting in a new tab
+                </a>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 p-5">
               <button
                 type="button"
-                onClick={() => startCall(callMode)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#b91c1c] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#991b1b]"
+                onClick={() => setStep('ended')}
+                className="rounded-lg bg-[#b91c1c] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#991b1b]"
               >
-                <PhoneCall className="h-4 w-4" />
-                Call Again
+                Leave call
+              </button>
+            </div>
+          </section>
+        )}
+
+        {step === 'ended' && (
+          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-7 sm:p-10">
+            <h1 className="text-2xl font-semibold text-[#111827]">Call ended</h1>
+            <p className="mt-3 text-sm text-[#525866]">
+              You can request another call or book a priority OPD visit.
+            </p>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setAcceptedCall(null);
+                  setTicket(null);
+                  setStep('choose');
+                }}
+                className="rounded-lg bg-[#b91c1c] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#991b1b]"
+              >
+                Request another call
               </button>
               <button
                 type="button"
                 onClick={onOpenOpd}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#d0d5dd] bg-white px-5 py-2.5 text-sm font-semibold text-[#111827] transition-colors hover:border-[#98a2b3]"
+                className="rounded-lg border border-[#d0d5dd] px-5 py-2.5 text-sm font-semibold text-[#111827] hover:bg-gray-50"
               >
-                Book Priority OPD
+                Book priority OPD
               </button>
               <button
                 type="button"
                 onClick={onBackHome}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-lg px-4 py-2.5 text-sm font-medium text-[#525866] hover:text-[#111827]"
+                className="px-4 py-2.5 text-sm font-medium text-[#525866] hover:text-[#111827]"
               >
                 Back to Home
               </button>

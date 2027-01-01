@@ -94,17 +94,24 @@ class EmergencyWorkflowTests(unittest.TestCase):
         return response, response.get_json()["emergency"]["id"] if response.status_code == 201 else None
 
     def test_create_requires_critical_choice_and_sets_response_path(self):
-        preflight = self.client.options(
-            "/api/emergencies/",
-            headers={
-                "Origin": "http://localhost:3000",
-                "Access-Control-Request-Method": "POST",
-            },
-        )
-        self.assertEqual(
-            preflight.headers.get("Access-Control-Allow-Origin"),
+        for origin in (
             "http://localhost:3000",
-        )
+            "http://127.0.0.1:3000",
+            "http://192.168.1.20:3000",
+            "http://100.68.181.144:3000",
+        ):
+            with self.subTest(origin=origin):
+                preflight = self.client.options(
+                    "/api/emergencies/",
+                    headers={
+                        "Origin": origin,
+                        "Access-Control-Request-Method": "POST",
+                    },
+                )
+                self.assertEqual(
+                    preflight.headers.get("Access-Control-Allow-Origin"),
+                    origin,
+                )
 
         missing = self.client.post(
             "/api/emergencies/",

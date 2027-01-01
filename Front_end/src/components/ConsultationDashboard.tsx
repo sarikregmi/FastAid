@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { Phone, Video, PhoneOff, LogOut, Clock } from 'lucide-react';
 
-const API = 'http://127.0.0.1:5001/api';
+const API = `${window.location.protocol}//${window.location.hostname}:5000/api`;
 
 interface CallRecord {
   id: number;
@@ -20,6 +20,14 @@ interface ActiveCall {
   call_type: 'audio' | 'video';
 }
 
+interface WaitingCall {
+  id: number;
+  patient_name: string;
+  call_type: 'audio' | 'video';
+  created_at: string;
+  position: number;
+}
+
 interface Props {
   onLogout: () => void;
 }
@@ -28,8 +36,11 @@ export default function ConsultationDashboard({ onLogout }: Props) {
   const [patientName, setPatientName] = useState('');
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
   const [history, setHistory] = useState<CallRecord[]>([]);
+  const [waitingCalls, setWaitingCalls] = useState<WaitingCall[]>([]);
   const [loading, setLoading] = useState(false);
+  const [acceptingId, setAcceptingId] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [waitingError, setWaitingError] = useState('');
 
   const token =
     localStorage.getItem('fastaid_token') ||
@@ -61,8 +72,28 @@ export default function ConsultationDashboard({ onLogout }: Props) {
     }
   };
 
+  const loadWaitingCalls = async () => {
+    if (user?.role !== 'doctor') return;
+    try {
+      const response = await fetch(`${API}/waiting-room/`, { headers });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Could not load the waiting list.');
+      }
+      setWaitingCalls(data.waiting);
+      setWaitingError('');
+    } catch (err) {
+      setWaitingError(
+        err instanceof Error ? err.message : 'Could not load the waiting list.'
+      );
+    }
+  };
+
   useEffect(() => {
     loadHistory();
+    void loadWaitingCalls();
+    const interval = window.setInterval(() => void loadWaitingCalls(), 5000);
+    return () => window.clearInterval(interval);
   }, []);
 
   const startCall = async (type: 'audio' | 'video') => {
@@ -116,6 +147,39 @@ export default function ConsultationDashboard({ onLogout }: Props) {
     await loadHistory();
   };
 
+  const volunteerForCall = async (waitingCallId: number) => {
+    setAcceptingId(waitingCallId);
+    setWaitingError('');
+    try {
+      const response = await fetch(
+        `${API}/waiting-room/${waitingCallId}/volunteer`,
+        {
+          method: 'POST',
+          headers,
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Could not accept this call.');
+      }
+      setActiveCall({
+        id: data.call.call_id,
+        room_url: data.call.room_url,
+        room_id: data.call.room_id,
+        call_type: data.call.call_type,
+      });
+      await loadWaitingCalls();
+      await loadHistory();
+    } catch (err) {
+      setWaitingError(
+        err instanceof Error ? err.message : 'Could not accept this call.'
+      );
+      await loadWaitingCalls();
+    } finally {
+      setAcceptingId(null);
+    }
+  };
+
   const logout = () => {
     localStorage.removeItem('fastaid_token');
     localStorage.removeItem('fastaid_user');
@@ -125,12 +189,6 @@ export default function ConsultationDashboard({ onLogout }: Props) {
   };
 
   if (activeCall) {
-    const meetingUrl =
-      activeCall.room_url +
-      (activeCall.call_type === 'audio'
-        ? '#config.startWithVideoMuted=true&config.startAudioOnly=true'
-        : '');
-
     return (
       <div className="min-h-screen bg-[#f6f7f8] p-4 sm:p-8">
         <div className="mx-auto max-w-6xl">
@@ -153,17 +211,24 @@ export default function ConsultationDashboard({ onLogout }: Props) {
             </button>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-[#e2e8f0] bg-black">
-            <iframe
-              title="FastAid consultation"
-              src={meetingUrl}
-              allow="camera; microphone; fullscreen; display-capture; autoplay"
-              className="h-[75vh] min-h-[450px] w-full"
-            />
+          <div className="rounded-xl border border-[#e2e8f0] bg-white px-6 py-12 text-center">
+            <p className="mx-auto max-w-xl text-sm leading-relaxed text-[#475569]">
+              Open the meeting in a new tab. This avoids browser restrictions on
+              embedded rooms. If the room also fails there, the public Jitsi
+              service may be unavailable.
+            </p>
+            <a
+              href={activeCall.room_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-6 inline-flex rounded-md bg-[#0f766e] px-5 py-3 text-sm font-semibold text-white hover:bg-[#115e59]"
+            >
+              Open meeting in a new tab
+            </a>
           </div>
 
           <p className="mt-3 text-center text-xs text-[#64748b]">
-            Use the meeting controls to manage your microphone and camera.
+            Use the meeting controls in the new tab to manage your microphone and camera.
           </p>
         </div>
       </div>
@@ -198,6 +263,56 @@ export default function ConsultationDashboard({ onLogout }: Props) {
             Start an audio or video consultation.
           </p>
         </div>
+
+        {user?.role === 'doctor' && (
+          <section className="mb-8 rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-semibold">Patients waiting for a doctor</h3>
+                <p className="mt-1 text-sm text-[#64748b]">
+                  The patient stays queued until a doctor volunteers.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadWaitingCalls()}
+                className="text-sm font-medium text-[#0f766e] hover:underline"
+              >
+                Refresh
+              </button>
+            </div>
+
+            {waitingError && <p role="alert" className="mb-3 text-sm text-red-600">{waitingError}</p>}
+            {waitingCalls.length === 0 ? (
+              <p className="text-sm text-[#64748b]">No patients are waiting right now.</p>
+            ) : (
+              <div className="divide-y divide-[#e2e8f0]">
+                {waitingCalls.map((waitingCall) => (
+                  <div
+                    key={waitingCall.id}
+                    className="flex flex-wrap items-center justify-between gap-3 py-4"
+                  >
+                    <div>
+                      <p className="font-semibold">{waitingCall.patient_name}</p>
+                      <p className="mt-1 text-xs text-[#64748b]">
+                        Queue #{waitingCall.position} · {waitingCall.call_type} call · Waiting since{' '}
+                        {new Date(waitingCall.created_at).toLocaleTimeString()}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={acceptingId !== null}
+                      onClick={() => void volunteerForCall(waitingCall.id)}
+                      className="rounded-md bg-[#0f766e] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#115e59] disabled:opacity-50"
+                    >
+                      {acceptingId === waitingCall.id ? 'Joining...' : 'I will volunteer'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         <section className="rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
           <h3 className="text-lg font-semibold">Start a consultation</h3>
