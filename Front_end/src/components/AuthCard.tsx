@@ -20,7 +20,7 @@ interface ConfirmationState {
   licensePreview?: string | null;
 }
 
-const API_URL = `${window.location.protocol}//${window.location.hostname}:5000/api/auth`;
+const API_URL = '/api/auth';
 
 const DOCTOR_SPECIALIZATIONS = [
   'Emergency Medicine',

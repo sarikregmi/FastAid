@@ -1,8 +1,11 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Phone, Video, PhoneOff, LogOut, Clock } from 'lucide-react';
+import CallReportReview from './CallReportReview';
+import type { RecordingResult } from './callRecorder';
+import VideoRoom, { type VideoRoomHandle } from './VideoRoom';
 
-const API = `${window.location.protocol}//${window.location.hostname}:5000/api`;
+const API = '/api';
 
 interface CallRecord {
   id: number;
@@ -11,6 +14,7 @@ interface CallRecord {
   call_type: string;
   status: string;
   created_at: string | null;
+  report_status: string;
 }
 
 interface ActiveCall {
@@ -32,6 +36,12 @@ interface Props {
   onLogout: () => void;
 }
 
+interface CallReview {
+  callId: number;
+  recording: RecordingResult | null;
+  existingReport?: boolean;
+}
+
 export default function ConsultationDashboard({ onLogout }: Props) {
   const [patientName, setPatientName] = useState('');
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
@@ -41,6 +51,8 @@ export default function ConsultationDashboard({ onLogout }: Props) {
   const [acceptingId, setAcceptingId] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [waitingError, setWaitingError] = useState('');
+  const [callReview, setCallReview] = useState<CallReview | null>(null);
+  const videoRoomRef = useRef<VideoRoomHandle>(null);
 
   const token =
     localStorage.getItem('fastaid_token') ||
@@ -133,6 +145,7 @@ export default function ConsultationDashboard({ onLogout }: Props) {
 
   const endCall = async () => {
     if (!activeCall) return;
+    const finishedRecording = await videoRoomRef.current?.finishRecording();
 
     try {
       await fetch(`${API}/calls/${activeCall.id}/end`, {
@@ -143,6 +156,7 @@ export default function ConsultationDashboard({ onLogout }: Props) {
       console.error(err);
     }
 
+    setCallReview({ callId: activeCall.id, recording: finishedRecording || null });
     setActiveCall(null);
     await loadHistory();
   };
@@ -188,6 +202,18 @@ export default function ConsultationDashboard({ onLogout }: Props) {
     onLogout();
   };
 
+  if (callReview) {
+    return (
+      <CallReportReview
+        callId={callReview.callId}
+        doctorName={user?.full_name || 'Doctor'}
+        recording={callReview.recording}
+        existingReport={callReview.existingReport}
+        onDone={() => setCallReview(null)}
+      />
+    );
+  }
+
   if (activeCall) {
     return (
       <div className="min-h-screen bg-[#f6f7f8] p-4 sm:p-8">
@@ -203,7 +229,7 @@ export default function ConsultationDashboard({ onLogout }: Props) {
             </div>
 
             <button
-              onClick={endCall}
+              onClick={() => void endCall()}
               className="flex items-center gap-2 rounded-md bg-red-600 px-5 py-3 text-sm font-semibold text-white hover:bg-red-700"
             >
               <PhoneOff size={17} />
@@ -211,25 +237,15 @@ export default function ConsultationDashboard({ onLogout }: Props) {
             </button>
           </div>
 
-          <div className="rounded-xl border border-[#e2e8f0] bg-white px-6 py-12 text-center">
-            <p className="mx-auto max-w-xl text-sm leading-relaxed text-[#475569]">
-              Open the meeting in a new tab. This avoids browser restrictions on
-              embedded rooms. If the room also fails there, the public Jitsi
-              service may be unavailable.
-            </p>
-            <a
-              href={activeCall.room_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-6 inline-flex rounded-md bg-[#0f766e] px-5 py-3 text-sm font-semibold text-white hover:bg-[#115e59]"
-            >
-              Open meeting in a new tab
-            </a>
+          <div className="overflow-hidden rounded-xl border border-[#e2e8f0] bg-white">
+            <VideoRoom
+              ref={videoRoomRef}
+              key={activeCall.room_id}
+              roomId={activeCall.room_id}
+              callType={activeCall.call_type}
+              role="doctor"
+            />
           </div>
-
-          <p className="mt-3 text-center text-xs text-[#64748b]">
-            Use the meeting controls in the new tab to manage your microphone and camera.
-          </p>
         </div>
       </div>
     );
@@ -398,6 +414,24 @@ export default function ConsultationDashboard({ onLogout }: Props) {
                     }`}>
                       {call.status}
                     </span>
+                    {call.status === 'COMPLETED' && (
+                      <div>
+                        <p className="mt-1 text-xs text-[#64748b]">
+                          Report: {call.report_status}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setCallReview({
+                            callId: call.id,
+                            recording: null,
+                            existingReport: true,
+                          })}
+                          className="mt-2 text-xs font-semibold text-[#0f766e] hover:underline"
+                        >
+                          Review report
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}

@@ -7,9 +7,45 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from app import db
 from app.models.user import User
 from app.models.call import Call
+from app.models.call_report import CallReport
 from app.models.emergency import Emergency
+from app.routes.signal import clear_signal_room
 
 calls_bp = Blueprint("calls", __name__)
+REPORT_FIELDS = (
+    "condition",
+    "urgency",
+    "what_happened",
+    "first_aid_given",
+    "advice",
+    "go_to_hospital",
+)
+
+
+def _call_for_doctor(call_id):
+    try:
+        identity = get_jwt_identity()
+        if identity is None:
+            return None
+        doctor_id = int(identity)
+    except (TypeError, ValueError):
+        return None
+    doctor = db.session.get(User, doctor_id)
+    if not doctor or doctor.role != "doctor":
+        return None
+    return Call.query.filter_by(id=call_id, doctor_id=doctor.id).first()
+
+
+def _report_values(value):
+    if not isinstance(value, dict):
+        return None, "report must be an object containing the six review fields."
+    report = {}
+    for field in REPORT_FIELDS:
+        content = value.get(field, "Not confirmed")
+        if not isinstance(content, str) or len(content) > 5000:
+            return None, f"report.{field} must be a string of at most 5000 characters."
+        report[field] = content.strip() or "Not confirmed"
+    return report, None
 
 
 @calls_bp.post("/create")
@@ -77,21 +113,30 @@ def create_call():
 def call_history():
     doctor_id = int(get_jwt_identity())
 
-    calls = Call.query.filter_by(
-        doctor_id=doctor_id
-    ).order_by(Call.created_at.desc()).all()
+    calls = (
+        db.session.query(Call, CallReport)
+        .outerjoin(CallReport, CallReport.call_id == Call.id)
+        .filter(Call.doctor_id == doctor_id)
+        .order_by(Call.created_at.desc())
+        .all()
+    )
 
     return jsonify([
         {
-            "id": c.id,
-            "patient_name": c.patient_name,
-            "room_id": c.room_id,
-            "call_type": c.call_type,
-            "status": c.status,
-            "created_at": c.created_at.isoformat() if c.created_at else None,
-            "ended_at": c.ended_at.isoformat() if c.ended_at else None
+            "id": call.id,
+            "patient_name": call.patient_name,
+            "room_id": call.room_id,
+            "call_type": call.call_type,
+            "status": call.status,
+            "created_at": call.created_at.isoformat() if call.created_at else None,
+            "ended_at": call.ended_at.isoformat() if call.ended_at else None,
+            "report_status": (
+                "APPROVED" if report and report.approved_at
+                else "DRAFT" if report
+                else "NOT STARTED"
+            ),
         }
-        for c in calls
+        for call, report in calls
     ]), 200
 
 
@@ -111,5 +156,141 @@ def end_call(call_id):
     call.status = "COMPLETED"
     call.ended_at = datetime.now(timezone.utc)
     db.session.commit()
+    clear_signal_room(call.room_id)
 
     return jsonify({"message": "Call ended and saved"}), 200
+
+
+@calls_bp.get("/<int:call_id>/report")
+@jwt_required()
+def get_call_report(call_id):
+    call = _call_for_doctor(call_id)
+    if not call:
+        return jsonify({"error": "Call not found."}), 404
+    report = CallReport.query.filter_by(call_id=call.id).first()
+    if report is None:
+        return jsonify(
+            {
+                "call_id": call.id,
+                "patient_transcript": "",
+                "doctor_transcript": "",
+                "merged_transcript": "",
+                "draft_note": "",
+                "ai_draft_note": None,
+                "ai_draft_report": None,
+                "draft_report": {field: "Not confirmed" for field in REPORT_FIELDS},
+                "approved_report": None,
+                "final_report": None,
+                "approved_by_id": None,
+                "approved_by_name": None,
+                "approved_at": None,
+                "report_status": "draft",
+            }
+        ), 200
+    return jsonify(report.to_dict()), 200
+
+
+@calls_bp.post("/<int:call_id>/report/draft")
+@jwt_required()
+def save_call_report_draft(call_id):
+    call = _call_for_doctor(call_id)
+    if not call:
+        return jsonify({"error": "Call not found."}), 404
+    if call.status != "COMPLETED":
+        return jsonify({"error": "End the call before saving its report."}), 409
+    report = CallReport.query.filter_by(call_id=call.id).first()
+    if report and report.approved_at:
+        return jsonify({"error": "Approved report cannot be changed."}), 409
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Send a JSON object."}), 400
+    values, error = _report_values(data.get("draft_report"))
+    if error:
+        return jsonify({"error": error}), 400
+    ai_values = None
+    if "ai_draft_report" in data:
+        ai_values, error = _report_values(data["ai_draft_report"])
+        if error:
+            return jsonify({"error": f"ai_{error}"}), 400
+
+    text_fields = (
+        "patient_transcript",
+        "doctor_transcript",
+        "merged_transcript",
+        "draft_note",
+        "ai_draft_note",
+    )
+    checked_text = {}
+    for field in text_fields:
+        value = data.get(field, "")
+        if field == "ai_draft_note" and value is None:
+            value = ""
+        if not isinstance(value, str) or len(value) > 100_000:
+            return jsonify(
+                {"error": f"{field} must be a string of at most 100000 characters."}
+            ), 400
+        checked_text[field] = value
+
+    if report is None:
+        report = CallReport(call_id=call.id)
+        db.session.add(report)
+    for field, value in checked_text.items():
+        if field != "ai_draft_note" or report.ai_draft_note is None:
+            setattr(report, field, value)
+    if ai_values is not None and report.ai_draft_report is None:
+        report.ai_draft_report = ai_values
+    report.draft_report = values
+    db.session.commit()
+    return jsonify({"report": report.to_dict()}), 200
+
+
+@calls_bp.post("/<int:call_id>/report/approve")
+@jwt_required()
+def approve_call_report(call_id):
+    doctor = db.session.get(User, int(get_jwt_identity()))
+    call = _call_for_doctor(call_id)
+    if not doctor or not call:
+        return jsonify({"error": "Call not found."}), 404
+    if call.status != "COMPLETED":
+        return jsonify({"error": "End the call before approving its report."}), 409
+    report = CallReport.query.filter_by(call_id=call.id).first()
+    if not report:
+        return jsonify({"error": "Save a draft before approving it."}), 409
+    if report.approved_at:
+        return jsonify({"error": "Report has already been approved."}), 409
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Send a JSON object."}), 400
+    approved, error = _report_values(data.get("report"))
+    if error:
+        return jsonify({"error": error}), 400
+    has_verified_detail = any(
+        value.casefold() != "not confirmed" for value in approved.values()
+    )
+    has_review_material = any(
+        value.strip()
+        for value in (
+            report.patient_transcript,
+            report.doctor_transcript,
+            report.merged_transcript,
+            report.draft_note,
+        )
+    )
+    if not has_verified_detail and not has_review_material:
+        return jsonify(
+            {
+                "error": (
+                    "Cannot approve an empty report. Add a verified report detail "
+                    "or save transcript/review notes first."
+                )
+            }
+        ), 400
+
+    report.approved_report = approved
+    report.approved_by_id = doctor.id
+    report.approved_by_name = doctor.full_name
+    report.approved_at = datetime.now(timezone.utc)
+    db.session.commit()
+    return jsonify({"report": report.to_dict()}), 200

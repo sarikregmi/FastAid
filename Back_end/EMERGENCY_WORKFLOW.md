@@ -1,16 +1,18 @@
 # Emergency workflow API
 
-All routes below require a JWT. A doctor or dispatcher creates and coordinates
-an emergency; hospital staff can see alerts sent to their registered hospital.
-The `critical` boolean must come from the triage/dispatcher decision. Location,
-phone, and condition are saved when available.
+Most routes below require a JWT. Patient waiting/status and call-signaling
+routes use private ticket or room IDs instead. A doctor or dispatcher creates
+and coordinates an emergency; hospital staff can see alerts sent to their
+registered hospital. The `critical` boolean must come from the triage/dispatcher
+decision. Location, phone, and condition are saved when available.
 
 The backend runs on port `5000`; the AI service remains on port `5001`.
-For LAN testing, run the backend with `HOST=0.0.0.0` and open the frontend
-using this machine's LAN address on port `3000`. The frontend follows the
-current hostname for backend requests. Debug mode is off unless
-`FLASK_DEBUG=1`; use `CORS_ALLOWED_ORIGINS` for custom frontend hostnames.
-Do not use weak demo credentials outside a trusted development network.
+For LAN testing, run the backend with `HOST=0.0.0.0` and open the Vite frontend
+using this machine's LAN address on port `3000`. Vite proxies `/api` to the
+backend on port `5000`. Browser microphone and camera access requires HTTPS
+outside localhost; configure a trusted HTTPS endpoint before testing from
+another device. Debug mode is off unless `FLASK_DEBUG=1`. Do not use weak demo
+credentials outside a trusted development network.
 
 ## Patient call waiting list
 
@@ -24,6 +26,21 @@ Do not use weak demo credentials outside a trusted development network.
    status changes to `ACCEPTED` and returns the same room details.
 4. The patient can cancel a waiting request with
    `POST /api/waiting-room/status/cancel` and the same ticket header.
+5. After a doctor volunteers, the browser peers exchange WebRTC offers and
+   answers through `GET /api/signal/<room_id>` and
+   `PUT /api/signal/<room_id>/offer|answer`. The room ID grants access to this
+   signaling data and must be kept private. Signaling state is held in one
+   backend process; this implementation is for a single-instance demo and uses
+   STUN only, so calls may fail on networks that require a TURN relay.
+6. During the call, each participant must separately check consent. The
+   doctor's browser records the remote patient audio and local doctor audio as
+   separate files only while both consent flags are true. At call end, those
+   temporary files are submitted to the AI note job; the doctor can replay
+   each recording, correct transcripts and report fields, save a draft, and
+   explicitly approve the final report. Original audio is not stored by the
+   backend; doctor-approved report and transcript text are stored per call.
+   The AI transcription service must be running on port `5001`; Vite proxies
+   `/ai-api` to it during local development.
 
 1. `POST /api/emergencies/` with `critical`, `condition`, and optional
    `patient_name`, `patient_phone`, `location`, and dispatcher `doctor_id`.

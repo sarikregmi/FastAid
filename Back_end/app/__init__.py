@@ -38,17 +38,20 @@ def create_app(test_config=None):
 
     from app.models.user import User
     from app.models.call import Call
+    from app.models.call_report import CallReport
     from app.models.emergency import Emergency
     from app.models.waiting_call import WaitingCall
     from app.routes.auth import auth_bp
     from app.routes.calls import calls_bp
     from app.routes.emergencies import emergencies_bp
     from app.routes.waiting_room import waiting_room_bp
+    from app.routes.signal import signal_bp
 
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(calls_bp, url_prefix="/api/calls")
     app.register_blueprint(emergencies_bp, url_prefix="/api/emergencies")
     app.register_blueprint(waiting_room_bp, url_prefix="/api/waiting-room")
+    app.register_blueprint(signal_bp, url_prefix="/api/signal")
 
     os.makedirs("uploads", exist_ok=True)
 

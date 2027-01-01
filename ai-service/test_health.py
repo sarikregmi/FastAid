@@ -14,6 +14,7 @@ class HealthEndpointTests(unittest.TestCase):
                 side_effect=requests.ConnectionError("Ollama is offline"),
             ),
             patch("app.importlib.util.find_spec", return_value=None),
+            patch("app.GROQ_API_KEY", None),
         ):
             response = app.test_client().get("/api/ai/health")
 

@@ -1,5 +1,6 @@
 import { ArrowLeft, Clock, PhoneCall, Video, XCircle } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import VideoRoom from './VideoRoom';
 
 interface EmergencyCallPageProps {
   onBackHome: () => void;
@@ -17,7 +18,7 @@ interface AcceptedCall {
   doctor_name: string;
 }
 
-const API = `${window.location.protocol}//${window.location.hostname}:5000/api`;
+const API = '/api';
 
 export function EmergencyCallPage({
   onBackHome,
@@ -305,24 +306,18 @@ export function EmergencyCallPage({
                 {acceptedCall.doctor_name} volunteered
               </h1>
               <p className="mt-2 text-sm text-[#525866]">
-                Joining the call now. Use the meeting controls to manage your microphone and camera.
+                Joining the call now. Allow microphone and camera access when asked.
               </p>
             </div>
             <div className="px-6 pb-2 sm:px-8">
-              <div className="rounded-xl border border-[#d0d5dd] bg-[#f8fafc] px-6 py-12 text-center">
-                <p className="mx-auto max-w-xl text-sm leading-relaxed text-[#525866]">
-                  Open the meeting in a new tab to avoid browser restrictions on
-                  embedded rooms. If the room also fails there, the public Jitsi
-                  service may be unavailable.
-                </p>
-                <a
-                  href={acceptedCall.room_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-6 inline-flex rounded-lg bg-[#0f766e] px-5 py-3 text-sm font-semibold text-white hover:bg-[#115e59]"
-                >
-                  Open meeting in a new tab
-                </a>
+              <div className="overflow-hidden rounded-xl border border-[#e2e8f0] bg-white">
+                <VideoRoom
+                  key={acceptedCall.room_id}
+                  roomId={acceptedCall.room_id}
+                  callType={acceptedCall.call_type}
+                  role="patient"
+                  patientTicket={ticket}
+                />
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 p-5">

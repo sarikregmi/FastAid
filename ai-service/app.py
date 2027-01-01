@@ -2,7 +2,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import importlib.util
 import json
+import logging
 import math
+import mimetypes
 import os
 import re
 import subprocess
@@ -25,14 +27,29 @@ OLLAMA_GENERATE_URL = os.environ.get(
     "OLLAMA_GENERATE_URL", OLLAMA_TAGS_URL.rsplit("/", 1)[0] + "/generate"
 )
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "gemma4:e4b-it-qat")
-WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "medium")
+WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "DontHash/neptrans-v4-ct2")
+WHISPER_MODEL_REVISION = os.environ.get(
+    "WHISPER_MODEL_REVISION",
+    "v4.0.0" if WHISPER_MODEL == "DontHash/neptrans-v4-ct2" else "",
+)
+WHISPER_DEVICE = os.environ.get("WHISPER_DEVICE", "cuda").lower()
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
+GROQ_API_URL = "https://api.groq.com/openai/v1/audio"
+GROQ_TRANSCRIPTION_MODEL = os.environ.get(
+    "GROQ_TRANSCRIPTION_MODEL", "whisper-large-v3-turbo"
+)
+GROQ_TRANSLATION_MODEL = os.environ.get(
+    "GROQ_TRANSLATION_MODEL", "whisper-large-v3"
+)
 MAX_TRIAGE_CHARS = 10000
 _whisper_model = None
+_whisper_device = None
 _whisper_model_lock = threading.Lock()
 _transcribe_lock = threading.Lock()
 _note_jobs: dict[str, dict] = {}
 _note_jobs_lock = threading.Lock()
 _note_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ai-note")
+_logger = logging.getLogger(__name__)
 
 
 class AIServiceUnavailable(Exception):
@@ -40,15 +57,56 @@ class AIServiceUnavailable(Exception):
 
 
 def _get_whisper_model():
-    global _whisper_model
+    global _whisper_model, _whisper_device
     if _whisper_model is None:
         with _whisper_model_lock:
             if _whisper_model is None:
                 from faster_whisper import WhisperModel
 
-                _whisper_model = WhisperModel(
-                    WHISPER_MODEL, device="cpu", compute_type="int8"
+                devices = (
+                    [("cuda", "float16"), ("cpu", "int8")]
+                    if WHISPER_DEVICE == "cuda"
+                    else [(WHISPER_DEVICE, "int8" if WHISPER_DEVICE == "cpu" else "float16")]
                 )
+                last_error = None
+                for device, compute_type in devices:
+                    model = None
+                    try:
+                        model_options = {
+                            "device": device,
+                            "compute_type": compute_type,
+                            "local_files_only": True,
+                        }
+                        if WHISPER_MODEL_REVISION:
+                            model_options["revision"] = WHISPER_MODEL_REVISION
+                        model = WhisperModel(WHISPER_MODEL, **model_options)
+                        if device == "cuda":
+                            import numpy as np
+
+                            warmup, _ = model.transcribe(
+                                np.zeros(16000, dtype=np.float32),
+                                language="en",
+                                task="translate",
+                                beam_size=1,
+                                vad_filter=False,
+                            )
+                            next(iter(warmup), None)
+                        _whisper_model = model
+                        _whisper_device = device
+                        break
+                    except (OSError, RuntimeError, ValueError) as error:
+                        last_error = error
+                        if model is not None:
+                            del model
+                        if device == "cuda":
+                            _logger.warning(
+                                "Whisper CUDA inference unavailable (%s); trying CPU.",
+                                type(error).__name__,
+                            )
+                if _whisper_model is None:
+                    if last_error is not None:
+                        raise last_error
+                    raise RuntimeError("No Whisper device could be initialized.")
     return _whisper_model
 
 
@@ -85,7 +143,9 @@ def _transcribe_path(audio_path: Path, language: str) -> dict:
         segments, info = model.transcribe(
             audio_samples,
             language=None if language == "auto" else language,
-            beam_size=5,
+            task="translate",
+            beam_size=1,
+            condition_on_previous_text=False,
             vad_filter=True,
         )
         timed_segments = [
@@ -103,12 +163,98 @@ def _transcribe_path(audio_path: Path, language: str) -> dict:
     }
 
 
-def _transcribe_bytes(audio_bytes: bytes, language: str) -> dict:
+def _groq_audio_request(endpoint: str, audio_bytes: bytes, filename: str, data: dict):
+    extension = Path(filename).suffix.lower()
+    if extension not in {
+        ".flac",
+        ".m4a",
+        ".mp3",
+        ".mp4",
+        ".mpeg",
+        ".mpga",
+        ".ogg",
+        ".wav",
+        ".webm",
+    }:
+        extension = ".wav"
+    content_type = mimetypes.guess_type(f"audio{extension}")[0]
+    file_upload = (
+        f"audio{extension}",
+        audio_bytes,
+        content_type or "application/octet-stream",
+    )
+    try:
+        response = requests.post(
+            f"{GROQ_API_URL}/{endpoint}",
+            headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
+            files={"file": file_upload},
+            data=data,
+            timeout=180,
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except requests.RequestException as error:
+        _logger.warning("Groq audio request failed (%s).", type(error).__name__)
+        raise AIServiceUnavailable("Groq audio service is unavailable.") from error
+    except ValueError as error:
+        raise AIServiceUnavailable("Groq returned invalid audio data.") from error
+    if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+        raise AIServiceUnavailable("Groq returned an invalid audio response.")
+    return payload
+
+
+def _groq_transcribe_bytes(audio_bytes: bytes, language: str, filename: str) -> dict:
+    data = {
+        "model": GROQ_TRANSCRIPTION_MODEL,
+        "response_format": "verbose_json",
+        "timestamp_granularities[]": "segment",
+    }
+    if language != "auto":
+        data["language"] = language
+    result = _groq_audio_request("transcriptions", audio_bytes, filename, data)
+    source_language = result.get("language", "unknown")
+    if not isinstance(source_language, str):
+        source_language = "unknown"
+    text = result["text"].strip()
+    segments = result.get("segments", [])
+    if not isinstance(segments, list):
+        segments = []
+    timed_segments = [
+        {
+            "start": segment["start"],
+            "end": segment["end"],
+            "text": segment["text"].strip(),
+        }
+        for segment in segments
+        if isinstance(segment, dict)
+        and isinstance(segment.get("start"), (int, float))
+        and isinstance(segment.get("end"), (int, float))
+        and isinstance(segment.get("text"), str)
+    ]
+
+    if str(source_language).lower() not in {"en", "english"}:
+        translated = _groq_audio_request(
+            "translations",
+            audio_bytes,
+            filename,
+            {"model": GROQ_TRANSLATION_MODEL, "response_format": "json"},
+        )
+        text = translated["text"].strip()
+        timed_segments = []
+
+    return {"language": source_language, "text": text, "segments": timed_segments}
+
+
+def _transcribe_bytes(
+    audio_bytes: bytes, language: str, filename: str = "audio.wav"
+) -> dict:
+    if not audio_bytes:
+        raise ValueError("The uploaded audio file is empty.")
+    if GROQ_API_KEY:
+        return _groq_transcribe_bytes(audio_bytes, language, filename)
     with tempfile.TemporaryDirectory(prefix="fastaid-audio-") as directory:
         audio_path = Path(directory) / "upload"
         audio_path.write_bytes(audio_bytes)
-        if audio_path.stat().st_size == 0:
-            raise ValueError("The uploaded audio file is empty.")
         return _transcribe_path(audio_path, language)
 
 
@@ -348,9 +494,9 @@ def _draft_note(patient_text: str, doctor_text: str) -> str:
     patient_line = patient_text.strip() or "[No speech detected.]"
     doctor_line = doctor_text.strip() or "[No speech detected.]"
     return (
-        "Patient transcript (automatic; verify):\n"
+        "Patient transcript (English translation; automatic; verify):\n"
         f"{patient_line}\n\n"
-        "Doctor transcript (automatic; verify):\n"
+        "Doctor transcript (English translation; automatic; verify):\n"
         f"{doctor_line}\n\n"
         "Draft only. Doctor review and correction are required before sending."
     )
@@ -416,14 +562,16 @@ def _process_note_job(
     language: str,
     patient_offset: float,
     doctor_offset: float,
+    patient_filename: str = "patient.wav",
+    doctor_filename: str = "doctor.wav",
 ) -> None:
     with _note_jobs_lock:
         _note_jobs[job_id]["status"] = "processing"
     transcripts = {}
     errors = {}
-    for speaker, audio in (
-        ("patient", patient_audio),
-        ("doctor", doctor_audio),
+    for speaker, audio, filename in (
+        ("patient", patient_audio, patient_filename),
+        ("doctor", doctor_audio, doctor_filename),
     ):
         if audio is None:
             transcripts[speaker] = {"text": "", "language": "unknown", "segments": []}
@@ -432,7 +580,7 @@ def _process_note_job(
             )
             continue
         try:
-            transcripts[speaker] = _transcribe_bytes(audio, language)
+            transcripts[speaker] = _transcribe_bytes(audio, language, filename)
             errors[speaker] = None
         except (
             AIServiceUnavailable,
@@ -517,18 +665,31 @@ def _faster_whisper_status() -> dict[str, str]:
         }
     return {
         "status": "ready",
-        "reason": f"Whisper {WHISPER_MODEL} model is loaded on CPU.",
+        "reason": f"Whisper {WHISPER_MODEL} model is loaded on {_whisper_device}.",
+    }
+
+
+def _groq_status() -> dict[str, str]:
+    if not GROQ_API_KEY:
+        return {"status": "not ready", "reason": "GROQ_API_KEY is not configured."}
+    return {
+        "status": "ready",
+        "reason": "Groq credentials are configured; connectivity is checked per request.",
     }
 
 
 @app.get("/api/ai/health")
 def health():
+    if GROQ_API_KEY:
+        transcription_status = {"groq": _groq_status()}
+    else:
+        transcription_status = {"faster-whisper": _faster_whisper_status()}
     return jsonify(
         {
             "service": "running",
             "components": {
                 "ollama": _ollama_status(),
-                "faster-whisper": _faster_whisper_status(),
+                **transcription_status,
             },
         }
     )
@@ -549,13 +710,16 @@ def transcribe():
     if language not in {"auto", "ne", "en"}:
         return jsonify({"error": "lang must be one of: ne, en, auto."}), 400
 
-    try:
-        _get_whisper_model()
-    except (ImportError, OSError, RuntimeError, ValueError):
-        return jsonify({"error": f"Whisper {WHISPER_MODEL} model is not ready."}), 503
+    if not GROQ_API_KEY:
+        try:
+            _get_whisper_model()
+        except (ImportError, OSError, RuntimeError, ValueError):
+            return jsonify({"error": f"Whisper {WHISPER_MODEL} model is not ready."}), 503
 
     try:
-        result = _transcribe_bytes(audio.read(), language)
+        result = _transcribe_bytes(audio.read(), language, audio.filename)
+    except AIServiceUnavailable:
+        return jsonify({"error": "Audio transcription is temporarily unavailable."}), 503
     except FileNotFoundError:
         return jsonify({"error": "FFmpeg is not installed or not available on PATH."}), 503
     except ValueError as error:
@@ -659,6 +823,16 @@ def create_note():
             language,
             offsets["patient_start_offset_ms"],
             offsets["doctor_start_offset_ms"],
+            patient_filename=(
+                patient_audio.filename
+                if patient_audio and patient_audio.filename
+                else "patient.wav"
+            ),
+            doctor_filename=(
+                doctor_audio.filename
+                if doctor_audio and doctor_audio.filename
+                else "doctor.wav"
+            ),
         )
     return jsonify({"job_id": job_id, "status": initial_status}), 202
 
