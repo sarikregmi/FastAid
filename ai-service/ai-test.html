@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FastAid AI voice test</title>
+    <style>
+      body { font: 16px system-ui, sans-serif; margin: 2rem auto; max-width: 64rem; padding: 0 1rem; }
+      button, select, input { font: inherit; margin: 0.3rem 0.5rem 0.3rem 0; }
+      button { padding: 0.45rem 0.8rem; }
+      audio { display: block; margin: 1rem 0; width: min(100%, 32rem); }
+      pre { background: #f2f4f7; overflow-wrap: anywhere; padding: 1rem; white-space: pre-wrap; }
+      .status { margin: 0.4rem 0; }
+      .review-grid { display: grid; gap: 1.5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .review-grid > section, .review-grid > form { min-width: 0; }
+      .field { display: block; margin: 0.8rem 0; }
+      .field textarea, .field input { box-sizing: border-box; display: block; margin-top: 0.25rem; width: 100%; }
+      .draft-badge { background: #fff1c2; display: inline-block; font-weight: 700; padding: 0.2rem 0.5rem; }
+      @media (max-width: 44rem) { .review-grid { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <h1>FastAid AI voice test</h1>
+    <section aria-labelledby="health-heading">
+      <h2 id="health-heading">Model health</h2>
+      <p id="health">Checking...</p>
+    </section>
+
+    <section aria-labelledby="triage-heading">
+      <h2 id="triage-heading">Text triage</h2>
+      <label for="triage-text">Reported symptoms:</label>
+      <textarea id="triage-text" rows="4" style="display:block;width:100%;box-sizing:border-box"></textarea>
+      <button id="triage" type="button">Check triage</button>
+      <p id="triage-status" class="status" role="status"></p>
+      <pre id="triage-result">No triage result yet.</pre>
+    </section>
+
+    <section aria-labelledby="transcription-heading">
+      <h2 id="transcription-heading">Voice to text</h2>
+      <label for="language">Language:</label>
+      <select id="language">
+        <option value="auto">Auto detect</option>
+        <option value="ne">Nepali</option>
+        <option value="en">English</option>
+      </select>
+      <p>
+        <button id="record" type="button">Record</button>
+        <button id="stop" type="button" disabled>Stop</button>
+      </p>
+      <label for="audio-file">Or choose an audio file:</label>
+      <input id="audio-file" type="file" accept="audio/*,.webm,.mp4">
+      <audio id="playback" controls hidden></audio>
+      <p><button id="transcribe" type="button" disabled>Transcribe</button></p>
+      <p id="status" class="status" role="status"></p>
+      <h3>Transcript with timings</h3>
+      <pre id="result">No transcript yet.</pre>
+    </section>
+
+    <section aria-labelledby="note-heading">
+      <h2 id="note-heading">End-of-session doctor review</h2>
+      <p>Get consent from both people before recording. Keep patient and doctor audio separate.</p>
+      <label><input id="consent" type="checkbox"> Both people consented to recording.</label>
+      <p><label for="patient-audio">Patient audio:</label>
+        <input id="patient-audio" type="file" accept="audio/*,.webm,.mp4"></p>
+      <audio id="patient-playback" controls hidden aria-label="Patient recording"></audio>
+      <label for="patient-offset">Patient start offset (ms from first recording):</label>
+      <input id="patient-offset" type="number" min="0" value="0">
+      <p><label for="doctor-audio">Doctor audio:</label>
+        <input id="doctor-audio" type="file" accept="audio/*,.webm,.mp4"></p>
+      <audio id="doctor-playback" controls hidden aria-label="Doctor recording"></audio>
+      <label for="doctor-offset">Doctor start offset (ms from first recording):</label>
+      <input id="doctor-offset" type="number" min="0" value="0">
+      <p><button id="create-note" type="button">Prepare review</button></p>
+      <p id="note-status" class="status" role="status"></p>
+      <section id="review" hidden aria-labelledby="review-heading">
+        <h3 id="review-heading"><span id="report-status" class="draft-badge">DRAFT: NOT REVIEWED</span> Doctor review</h3>
+        <p>Emergency alerts are separate and should not wait for this report. Approval means reviewed, not guaranteed correct.</p>
+        <div class="review-grid">
+          <section aria-labelledby="transcript-heading">
+            <h4 id="transcript-heading">Conversation transcript by time</h4>
+            <p id="patient-transcription-error" class="status"></p>
+            <p id="doctor-transcription-error" class="status"></p>
+            <pre id="note-transcript">No transcript yet.</pre>
+          </section>
+          <form id="report-form">
+            <h4>Editable report</h4>
+            <label class="field" for="condition">Condition
+              <textarea id="condition" rows="2">Not confirmed</textarea>
+            </label>
+            <label class="field" for="urgency">Urgency
+              <textarea id="urgency" rows="2">Not confirmed</textarea>
+            </label>
+            <label class="field" for="what-happened">What happened
+              <textarea id="what-happened" rows="3">Not confirmed</textarea>
+            </label>
+            <label class="field" for="first-aid-given">First aid given
+              <textarea id="first-aid-given" rows="2">Not confirmed</textarea>
+            </label>
+            <label class="field" for="advice">Advice
+              <textarea id="advice" rows="2">Not confirmed</textarea>
+            </label>
+            <label class="field" for="go-to-hospital">Go to hospital?
+              <textarea id="go-to-hospital" rows="2">Not confirmed</textarea>
+            </label>
+            <label class="field" for="doctor-name">Doctor name
+              <input id="doctor-name" required maxlength="200" autocomplete="name">
+            </label>
+            <button id="approve-report" type="submit">Approve report</button>
+            <p id="approval-meta" class="status" role="status"></p>
+            <pre id="final-report" hidden></pre>
+          </form>
+        </div>
+      </section>
+    </section>
+
+    <p>Every transcript is for testing only and must be checked by a doctor.</p>
+    <p>AI triage is only an intake aid. A doctor must review every draft note.</p>
+
+    <script>
+      const fileInput = document.querySelector("#audio-file");
+      const playback = document.querySelector("#playback");
+      const recordButton = document.querySelector("#record");
+      const stopButton = document.querySelector("#stop");
+      const transcribeButton = document.querySelector("#transcribe");
+      const statusText = document.querySelector("#status");
+      const result = document.querySelector("#result");
+      const triageButton = document.querySelector("#triage");
+      const triageStatus = document.querySelector("#triage-status");
+      const triageResult = document.querySelector("#triage-result");
+      const patientAudio = document.querySelector("#patient-audio");
+      const doctorAudio = document.querySelector("#doctor-audio");
+      patientAudio.addEventListener("change", () => {
+        if (patientPlaybackUrl) URL.revokeObjectURL(patientPlaybackUrl);
+        const file = patientAudio.files[0];
+        patientPlayback.hidden = !file;
+        if (file) {
+          patientPlaybackUrl = URL.createObjectURL(file);
+          patientPlayback.src = patientPlaybackUrl;
+        }
+      });
+      doctorAudio.addEventListener("change", () => {
+        if (doctorPlaybackUrl) URL.revokeObjectURL(doctorPlaybackUrl);
+        const file = doctorAudio.files[0];
+        doctorPlayback.hidden = !file;
+        if (file) {
+          doctorPlaybackUrl = URL.createObjectURL(file);
+          doctorPlayback.src = doctorPlaybackUrl;
+        }
+      });
+      const createNoteButton = document.querySelector("#create-note");
+      const noteStatus = document.querySelector("#note-status");
+      const noteTranscript = document.querySelector("#note-transcript");
+      const reviewSection = document.querySelector("#review");
+      const reportStatus = document.querySelector("#report-status");
+      const reportForm = document.querySelector("#report-form");
+      const approvalMeta = document.querySelector("#approval-meta");
+      const finalReport = document.querySelector("#final-report");
+      const patientPlayback = document.querySelector("#patient-playback");
+      const doctorPlayback = document.querySelector("#doctor-playback");
+      const reportFieldIds = {
+        condition: "condition",
+        urgency: "urgency",
+        what_happened: "what-happened",
+        first_aid_given: "first-aid-given",
+        advice: "advice",
+        go_to_hospital: "go-to-hospital",
+      };
+      let noteJobId = null;
+      let patientPlaybackUrl = null;
+      let doctorPlaybackUrl = null;
+      let selectedAudio = null;
+      let recorder = null;
+      let recordingChunks = [];
+      let stream = null;
+      let playbackUrl = null;
+
+      function selectAudio(file) {
+        selectedAudio = file;
+        transcribeButton.disabled = !file;
+        if (playbackUrl) URL.revokeObjectURL(playbackUrl);
+        playbackUrl = URL.createObjectURL(file);
+        playback.src = playbackUrl;
+        playback.hidden = false;
+        result.textContent = "Audio ready. Select Transcribe.";
+      }
+
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files[0]) selectAudio(fileInput.files[0]);
+      });
+
+      recordButton.addEventListener("click", async () => {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          recorder = new MediaRecorder(stream);
+          recordingChunks = [];
+          recorder.addEventListener("dataavailable", (event) => {
+            if (event.data.size) recordingChunks.push(event.data);
+          });
+          recorder.addEventListener("stop", () => {
+            const blob = new Blob(recordingChunks, { type: recorder.mimeType });
+            selectAudio(new File([blob], "recording.webm", { type: blob.type }));
+            stream.getTracks().forEach((track) => track.stop());
+            stream = null;
+            recordButton.disabled = false;
+            stopButton.disabled = true;
+            statusText.textContent = "Recording ready.";
+          }, { once: true });
+          recorder.start();
+          recordButton.disabled = true;
+          stopButton.disabled = false;
+          statusText.textContent = "Recording...";
+        } catch {
+          statusText.textContent = "Microphone access failed. Choose an audio file instead.";
+        }
+      });
+
+      stopButton.addEventListener("click", () => {
+        if (recorder && recorder.state !== "inactive") recorder.stop();
+      });
+
+      transcribeButton.addEventListener("click", async () => {
+        if (!selectedAudio) return;
+        const form = new FormData();
+        form.append("audio", selectedAudio, selectedAudio.name || "recording.webm");
+        form.append("lang", document.querySelector("#language").value);
+        transcribeButton.disabled = true;
+        statusText.textContent = "Transcribing...";
+        const startedAt = performance.now();
+        try {
+          const response = await fetch("/api/transcribe", { method: "POST", body: form });
+          const body = await response.json();
+          const elapsed = Math.round(performance.now() - startedAt);
+          if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
+          result.textContent = JSON.stringify(body, null, 2);
+          statusText.textContent = `Finished in ${elapsed} ms. Check the transcript before use.`;
+        } catch (error) {
+          statusText.textContent = error.message || "Transcription failed.";
+        } finally {
+          transcribeButton.disabled = !selectedAudio;
+        }
+      });
+
+      triageButton.addEventListener("click", async () => {
+        triageButton.disabled = true;
+        triageStatus.textContent = "Checking...";
+        const startedAt = performance.now();
+        try {
+          const response = await fetch("/api/triage", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: document.querySelector("#triage-text").value }),
+          });
+          const body = await response.json();
+          triageResult.textContent = JSON.stringify(body, null, 2);
+          triageStatus.textContent = `${response.ok ? "Finished" : "Error"} in ${Math.round(performance.now() - startedAt)} ms.`;
+        } catch (error) {
+          triageStatus.textContent = error.message || "Triage request failed.";
+        } finally {
+          triageButton.disabled = false;
+        }
+      });
+
+      createNoteButton.addEventListener("click", async () => {
+        const patientFile = patientAudio.files[0];
+        const doctorFile = doctorAudio.files[0];
+        if (!document.querySelector("#consent").checked) {
+          noteStatus.textContent = "Confirm both people consented before continuing.";
+          return;
+        }
+        const form = new FormData();
+        if (patientFile) form.append("patient_audio", patientFile, patientFile.name);
+        if (doctorFile) form.append("doctor_audio", doctorFile, doctorFile.name);
+        form.append("lang", document.querySelector("#language").value);
+        form.append("patient_start_offset_ms", document.querySelector("#patient-offset").value);
+        form.append("doctor_start_offset_ms", document.querySelector("#doctor-offset").value);
+        noteJobId = null;
+        for (const control of reportForm.elements) control.disabled = false;
+        reportForm.reset();
+        approvalMeta.textContent = "";
+        finalReport.hidden = true;
+        createNoteButton.disabled = true;
+        noteStatus.textContent = "Preparing review...";
+        reviewSection.hidden = true;
+        noteTranscript.textContent = "Waiting for transcripts...";
+        const startedAt = performance.now();
+        try {
+          const response = await fetch("/api/note", { method: "POST", body: form });
+          const created = await response.json();
+          if (!response.ok) throw new Error(created.error || `Request failed (${response.status}).`);
+          noteJobId = created.job_id;
+          let job = created;
+          const deadline = Date.now() + 120000;
+          while (job.status === "queued" || job.status === "processing") {
+            if (Date.now() >= deadline) throw new Error("Note job timed out.");
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            const jobResponse = await fetch(`/api/jobs/${encodeURIComponent(noteJobId)}`);
+            job = await jobResponse.json();
+            if (!jobResponse.ok) throw new Error(job.error || "Could not read note job.");
+          }
+          showReview(job);
+          noteStatus.textContent = `Review ready in ${Math.round(performance.now() - startedAt)} ms. Nothing is final until approved.`;
+        } catch (error) {
+          noteStatus.textContent = error.message || "Note request failed.";
+          showReview(null);
+        } finally {
+          createNoteButton.disabled = false;
+        }
+      });
+
+      function showReview(job) {
+        reviewSection.hidden = false;
+        reportStatus.textContent = job?.report_status === "approved"
+          ? "APPROVED"
+          : "DRAFT: NOT REVIEWED";
+        noteTranscript.textContent = job?.merged_transcript || "No transcript available. Enter what is known; leave uncertain details as Not confirmed.";
+        document.querySelector("#patient-transcription-error").textContent =
+          job?.patient_transcription_error || "";
+        document.querySelector("#doctor-transcription-error").textContent =
+          job?.doctor_transcription_error || "";
+        const report = job?.report_status === "approved"
+          ? job.approved_report
+          : job?.draft_report;
+        for (const [field, id] of Object.entries(reportFieldIds)) {
+          const value = report?.[field];
+          if (value) document.querySelector(`#${id}`).value = value;
+        }
+        if (job?.report_status === "approved") {
+          for (const control of reportForm.elements) control.disabled = true;
+          approvalMeta.textContent = `Approved by ${job.doctor_name} at ${job.approved_at}. A doctor review does not guarantee correctness.`;
+          finalReport.hidden = false;
+          finalReport.textContent = JSON.stringify(job.final_report, null, 2);
+        }
+      }
+
+      reportForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!noteJobId) {
+          approvalMeta.textContent = "Create a review job before approving.";
+          return;
+        }
+        const report = Object.fromEntries(
+          Object.entries(reportFieldIds).map(([field, id]) => [
+            field,
+            document.querySelector(`#${id}`).value.trim() || "Not confirmed",
+          ]),
+        );
+        const approveButton = document.querySelector("#approve-report");
+        approveButton.disabled = true;
+        approvalMeta.textContent = "Saving approval...";
+        try {
+          const response = await fetch(`/api/jobs/${encodeURIComponent(noteJobId)}/approve`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              doctor_name: document.querySelector("#doctor-name").value,
+              report,
+            }),
+          });
+          const job = await response.json();
+          if (!response.ok) throw new Error(job.error || `Approval failed (${response.status}).`);
+          showReview(job);
+          approvalMeta.textContent = `Approved by ${job.doctor_name} at ${job.approved_at}. A doctor review does not guarantee correctness.`;
+          noteStatus.textContent = "Approved report saved as final.";
+        } catch (error) {
+          approvalMeta.textContent = error.message || "Could not save approval.";
+          approveButton.disabled = false;
+        }
+      });
+
+      fetch("/api/ai/health")
+        .then(async (response) => {
+          const body = await response.json();
+          if (!response.ok) throw new Error(body.error || "Health request failed.");
+          document.querySelector("#health").textContent = Object.entries(body.components)
+            .map(([name, component]) => `${name}: ${component.status} -- ${component.reason}`)
+            .join("\n");
+        })
+        .catch((error) => {
+          document.querySelector("#health").textContent = error.message || "Health check failed.";
+        });
+    </script>
+  </body>
+</html>
