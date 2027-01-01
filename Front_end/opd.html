@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FastAid — OPD Booking</title>
+    <meta
+      name="description"
+      content="Book a standard OPD visit or request emergency priority triage through FastAid."
+    />
+
+    <!-- Google Fonts: Plus Jakarta Sans (headings), Manrope (body), JetBrains Mono (token IDs) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!--
+      Plain HTML/Static Path (works right out of the ZIP):
+        <link rel="stylesheet" href="./opd.css" />
+
+      Flask Jinja2 Path (when moved into templates/ and static/):
+        <link rel="stylesheet" href="{{ url_for('static', filename='opd.css') }}" />
+    -->
+    <link rel="stylesheet" href="./opd.css" />
+  </head>
+  <body>
+    <!-- Quiet Matte White Top Bar -->
+    <header class="topbar no-print">
+      <div class="container topbar-inner">
+        <a href="./login.html" class="brand-wordmark">FastAid</a>
+
+        <nav class="topbar-nav" aria-label="Primary navigation">
+          <a href="./login.html#portal">Portal</a>
+          <a href="./opd.html" class="is-active">OPD Booking</a>
+        </nav>
+
+        <a href="./login.html#portal" class="topbar-action">Staff Login</a>
+      </div>
+    </header>
+
+    <main>
+      <!-- Calm Matte-White Header Band -->
+      <section class="intro-band no-print">
+        <div class="container">
+          <h1 class="page-heading">Book an OPD appointment.</h1>
+          <p class="page-description">
+            Choose a doctor and visit date for standard OPD, or select Emergency Priority so the
+            hospital triage desk assigns the on-duty doctor immediately.
+          </p>
+        </div>
+      </section>
+
+      <!-- Recessed Matte Stone-White Booking Workspace -->
+      <section class="workspace-band">
+        <div class="container">
+          <!-- Printable Digital OPD / Emergency Priority Token Slip -->
+          <div class="slip-wrap" id="slipView" hidden>
+            <article class="token-slip printable-slip" aria-live="polite">
+              <div class="slip-head">
+                <div>
+                  <p class="slip-brand" id="slipBrand">FastAid · OPD Token Slip</p>
+                  <p class="slip-status" id="slipStatus">Booking Confirmed</p>
+                </div>
+                <div class="slip-token-box">
+                  <span class="slip-kicker">Token ID</span>
+                  <strong class="slip-token-id" id="slipTokenId">OPD-000000</strong>
+                </div>
+              </div>
+
+              <div class="slip-metrics">
+                <div>
+                  <span class="metric-label">Priority / Queue</span>
+                  <strong class="metric-value mono" id="slipQueue">#04</strong>
+                </div>
+                <div>
+                  <span class="metric-label" id="slipDateLabel">Visit Date</span>
+                  <strong class="metric-value" id="slipDate">—</strong>
+                </div>
+                <div>
+                  <span class="metric-label">Fee</span>
+                  <strong class="metric-value mono" id="slipFee">Rs. 500</strong>
+                </div>
+              </div>
+
+              <dl class="slip-details" id="slipDetails"></dl>
+
+              <p class="slip-note" id="slipNote">
+                Show this token ID at the hospital OPD counter on your scheduled date to complete
+                check-in.
+              </p>
+
+              <div class="slip-actions no-print">
+                <button type="button" class="btn-primary" id="printSlipBtn">Print Slip</button>
+                <button type="button" class="btn-secondary" id="rescheduleBtn">Update Date / Details</button>
+                <button type="button" class="btn-danger-outline" id="cancelBookingBtn">Cancel Booking</button>
+                <button type="button" class="btn-ghost" id="bookAnotherBtn">Book Another Visit</button>
+              </div>
+
+              <div class="cancel-confirm no-print" id="cancelConfirmBox" hidden>
+                <p>Are you sure you want to cancel this booking?</p>
+                <div class="cancel-confirm-actions">
+                  <button type="button" class="btn-danger-solid" id="confirmCancelBtn">Confirm Cancel</button>
+                  <button type="button" class="btn-secondary" id="keepBookingBtn">Keep Booking</button>
+                </div>
+              </div>
+            </article>
+
+            <section class="recent-wrap no-print" id="recentSlipSection" hidden>
+              <h2 class="section-heading">Recent bookings</h2>
+              <div class="recent-list" id="recentSlipList"></div>
+            </section>
+          </div>
+
+          <!-- Interactive Booking Workspace -->
+          <div class="workspace-grid" id="bookingWorkspace">
+            <div class="form-column">
+              <div class="update-banner" id="updateBanner" hidden>
+                <span>Updating booking <strong id="updateTokenLabel"></strong></span>
+                <button type="button" class="link-btn" id="cancelUpdateBtn">Cancel update</button>
+              </div>
+
+              <!-- Step 1: Booking Priority -->
+              <section class="panel-card">
+                <h2 class="card-title">1. Booking priority</h2>
+                <p class="card-subtitle">
+                  Select Emergency Priority if the patient needs urgent attention — you do not need
+                  to choose a doctor.
+                </p>
+
+                <div class="priority-grid" role="radiogroup" aria-label="Booking priority">
+                  <button type="button" class="priority-btn is-active" id="priorityNormalBtn" data-priority="normal" aria-checked="true">
+                    <span class="priority-title">Standard OPD</span>
+                    <span class="priority-desc">Choose your department, hospital, doctor, and preferred visit date.</span>
+                  </button>
+                  <button type="button" class="priority-btn" id="priorityEmergencyBtn" data-priority="emergency" aria-checked="false">
+                    <span class="priority-title">Emergency Priority</span>
+                    <span class="priority-desc">Hospital gives priority access and assigns the on-duty doctor on arrival.</span>
+                  </button>
+                </div>
+              </section>
+
+              <!-- Step 2A: Standard OPD Doctor Finder -->
+              <section class="panel-card" id="doctorFinderSection">
+                <div class="panel-head-row">
+                  <div>
+                    <h2 class="card-title">2. Find a doctor</h2>
+                    <p class="card-subtitle">Filter by department and hospital, or search doctors directly.</p>
+                  </div>
+                  <button type="button" class="link-btn" id="clearFiltersBtn" hidden>Clear filters</button>
+                </div>
+
+                <div class="filter-grid">
+                  <input
+                    class="field-input"
+                    type="search"
+                    id="doctorSearch"
+                    placeholder="Search doctor name"
+                    aria-label="Search doctor name"
+                  />
+                  <select class="field-input" id="departmentFilter" aria-label="Filter by department">
+                    <option value="">All Departments</option>
+                  </select>
+                  <select class="field-input" id="hospitalFilter" aria-label="Filter by hospital">
+                    <option value="">All Hospitals</option>
+                  </select>
+                </div>
+
+                <div class="choice-list" id="doctorList" role="radiogroup" aria-label="Select a doctor"></div>
+                <span class="field-error" id="error-doctor" role="alert"></span>
+              </section>
+
+              <!-- Step 2B: Emergency Priority Hospital Selector (No Doctor Needed) -->
+              <section class="panel-card" id="emergencyHospitalSection" hidden>
+                <h2 class="card-title">2. Select hospital</h2>
+                <p class="card-subtitle">
+                  No doctor selection is needed for emergency cases. The selected hospital triage
+                  desk will assign an available doctor right away.
+                </p>
+
+                <div class="choice-list" id="emergencyHospitalList" role="radiogroup" aria-label="Hospital for emergency priority"></div>
+                <span class="field-error" id="error-hospital" role="alert"></span>
+              </section>
+
+              <!-- Step 3: Date & Patient Details (date hidden for Emergency Priority) -->
+              <section class="panel-card">
+                <h2 class="card-title" id="detailsHeading">3. Date &amp; patient details</h2>
+                <p class="card-subtitle" id="detailsSubtitle">
+                  Select your preferred visit date and enter patient details.
+                </p>
+
+                <!-- Flask endpoint hint: POST /api/opd/book (application/json) -->
+                <form id="opdForm" novalidate>
+                  <div class="form-grid-2" id="dateAndVisitRow">
+                    <div class="field-group">
+                      <label class="field-label" for="appointmentDate">Preferred date</label>
+                      <input class="field-input" type="date" id="appointmentDate" name="appointment_date" required />
+                      <span class="field-error" id="error-appointmentDate" role="alert"></span>
+                    </div>
+
+                    <div class="field-group" id="visitTypeGroup">
+                      <span class="field-label">Visit type</span>
+                      <div class="segmented" role="radiogroup" aria-label="Visit type">
+                        <button type="button" class="segmented-btn is-active" data-visit-type="new" aria-checked="true">New Visit</button>
+                        <button type="button" class="segmented-btn" data-visit-type="follow_up" aria-checked="false">Follow-Up</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="form-grid-2">
+                    <div class="field-group">
+                      <label class="field-label" for="patientName">Patient full name</label>
+                      <input
+                        class="field-input"
+                        type="text"
+                        id="patientName"
+                        name="patient_name"
+                        placeholder="e.g. Aarav Shrestha"
+                        required
+                      />
+                      <span class="field-error" id="error-patientName" role="alert"></span>
+                    </div>
+
+                    <div class="field-row-compact">
+                      <div class="field-group">
+                        <label class="field-label" for="patientAge">Age</label>
+                        <input
+                          class="field-input"
+                          type="number"
+                          min="0"
+                          max="120"
+                          id="patientAge"
+                          name="age"
+                          placeholder="32"
+                          required
+                        />
+                        <span class="field-error" id="error-patientAge" role="alert"></span>
+                      </div>
+
+                      <div class="field-group">
+                        <label class="field-label" for="patientGender">Gender</label>
+                        <select class="field-input" id="patientGender" name="gender" required>
+                          <option value="">Select</option>
+                          <option value="Female">Female</option>
+                          <option value="Male">Male</option>
+                          <option value="Other">Other</option>
+                        </select>
+                        <span class="field-error" id="error-patientGender" role="alert"></span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="form-grid-2">
+                    <div class="field-group">
+                      <label class="field-label" for="patientPhone">Phone number</label>
+                      <input
+                        class="field-input"
+                        type="tel"
+                        id="patientPhone"
+                        name="phone"
+                        placeholder="+977 9800000000"
+                        required
+                      />
+                      <span class="field-error" id="error-patientPhone" role="alert"></span>
+                    </div>
+
+                    <div class="field-group">
+                      <label class="field-label" for="patientEmail">Email (optional)</label>
+                      <input
+                        class="field-input"
+                        type="email"
+                        id="patientEmail"
+                        name="email"
+                        placeholder="patient@example.com"
+                      />
+                      <span class="field-error" id="error-patientEmail" role="alert"></span>
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <label class="field-label" for="patientSymptoms" id="symptomsLabel">Reason for visit</label>
+                    <textarea
+                      class="field-input field-textarea"
+                      id="patientSymptoms"
+                      name="symptoms"
+                      rows="3"
+                      placeholder="Briefly describe symptoms or check-up reason"
+                      required
+                    ></textarea>
+                    <span class="field-error" id="error-patientSymptoms" role="alert"></span>
+                  </div>
+
+                  <div class="submit-row">
+                    <button type="submit" class="btn-primary" id="submitBookingBtn">
+                      Confirm OPD Booking
+                    </button>
+                    <p class="submit-hint" id="submitHint">
+                      Generates your digital OPD token slip immediately.
+                    </p>
+                  </div>
+                </form>
+              </section>
+            </div>
+
+            <!-- Sticky Summary Column -->
+            <aside class="summary-column">
+              <div class="summary-card">
+                <h2 class="summary-title">Booking summary</h2>
+                <dl class="summary-list" id="summaryList"></dl>
+              </div>
+
+              <section class="recent-wrap-aside" id="recentAsideSection" hidden>
+                <h3 class="aside-heading">Recent bookings</h3>
+                <div class="recent-list" id="recentAsideList"></div>
+              </section>
+            </aside>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer no-print">
+      <div class="container footer-inner">
+        <p class="footer-brand">FastAid</p>
+        <div class="footer-links">
+          <a href="./login.html#portal">Staff Portal</a>
+          <a href="./opd.html">OPD Booking</a>
+        </div>
+      </div>
+    </footer>
+
+    <!--
+      Plain HTML/Static Path:
+        <script type="module" src="./opd.js"></script>
+
+      Flask Jinja2 Path:
+        <script src="{{ url_for('static', filename='opd.js') }}"></script>
+    -->
+    <script type="module" src="./opd.js"></script>
+  </body>
+</html>

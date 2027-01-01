@@ -48,10 +48,10 @@ export default function App() {
               Portal
             </a>
             <a
-              href="#verification"
+              href="/opd.html"
               className="whitespace-nowrap shrink-0 transition-colors hover:text-[#111827]"
             >
-              Verification
+              OPD Booking
             </a>
           </nav>
 
@@ -194,18 +194,6 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 py-8 sm:grid-cols-[48px_1fr] sm:gap-6">
-                <span className="font-mono text-sm font-medium text-[#0f766e] tabular-nums">03</span>
-                <div className="space-y-2">
-                  <h3 className="text-lg font-semibold tracking-tight text-[#111827]">
-                    Photo &amp; File Quality
-                  </h3>
-                  <p className="max-w-[52ch] text-sm leading-relaxed text-[#525866]">
-                    Keep all four corners of the original document visible, avoid glare, and save
-                    as JPG, PNG, or PDF under 10 MB.
-                  </p>
-                </div>
-              </div>
             </div>
           </div>
         </section>
@@ -221,6 +209,9 @@ export default function App() {
             </a>
             <a href="#verification" className="transition-colors hover:text-[#111827]">
               Verification
+            </a>
+            <a href="/opd.html" className="transition-colors hover:text-[#111827]">
+              OPD Booking
             </a>
           </div>
         </div>

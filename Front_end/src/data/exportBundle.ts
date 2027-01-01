@@ -453,10 +453,6 @@ export const LOGIN_HTML = `<!doctype html>
               <p>Nursing council license, EMT or paramedic certification card, pharmacy registration, or verified hospital staff badge with department details.</p>
             </div>
 
-            <div class="checklist-row">
-              <h3>Photo &amp; File Requirements</h3>
-              <p>Ensure all four corners of the original document are visible, text is readable without glare, and file size is under 10 MB in JPG, PNG, or PDF format.</p>
-            </div>
           </div>
         </div>
       </section>

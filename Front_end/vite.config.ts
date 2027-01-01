@@ -60,7 +60,10 @@ export default defineConfig(() => {
     },
     build: {
       rollupOptions: {
-        input: path.resolve(__dirname, 'login.html'),
+        input: {
+          login: path.resolve(__dirname, 'login.html'),
+          opd: path.resolve(__dirname, 'opd.html'),
+        },
       },
     },
     server: {
