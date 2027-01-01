@@ -21,6 +21,11 @@ export interface PeerCallOptions {
   onStatus: (status: string) => void;
 }
 
+export interface PeerCallHandle {
+  stop: () => void;
+  replaceVideoTrack: (track: MediaStreamTrack) => Promise<void>;
+}
+
 const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
 function waitForIceGathering(pc: RTCPeerConnection) {
@@ -54,6 +59,8 @@ export function startPeerCall(options: PeerCallOptions) {
   } = options;
   const url = `/api/signal/${encodeURIComponent(roomId)}`;
   let pc: RTCPeerConnection | null = null;
+  let videoSender: RTCRtpSender | null = null;
+  let activeLocalStream = localStream;
   let offerId = '';
   let stopped = false;
   let busy = false;
@@ -61,7 +68,11 @@ export function startPeerCall(options: PeerCallOptions) {
   const newConnection = () => {
     pc?.close();
     const next = new RTCPeerConnection(ICE);
-    localStream.getTracks().forEach((track) => next.addTrack(track, localStream));
+    videoSender = null;
+    activeLocalStream.getTracks().forEach((track) => {
+      const sender = next.addTrack(track, activeLocalStream);
+      if (track.kind === 'video') videoSender = sender;
+    });
     next.ontrack = (event) => {
       const remote = event.streams[0];
       if (remote) onRemoteStream(remote);
@@ -140,9 +151,19 @@ export function startPeerCall(options: PeerCallOptions) {
   void step();
   const timer = window.setInterval(() => void step(), 1500);
 
-  return () => {
-    stopped = true;
-    window.clearInterval(timer);
-    pc?.close();
+  return {
+    async replaceVideoTrack(track: MediaStreamTrack) {
+      if (videoSender) await videoSender.replaceTrack(track);
+      activeLocalStream.getVideoTracks().forEach((current) => {
+        activeLocalStream.removeTrack(current);
+        current.stop();
+      });
+      activeLocalStream.addTrack(track);
+    },
+    stop() {
+      stopped = true;
+      window.clearInterval(timer);
+      pc?.close();
+    },
   };
 }

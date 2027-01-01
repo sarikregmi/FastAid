@@ -8,6 +8,7 @@ class WaitingCall(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     ticket_hash = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    report_pass_token = db.Column(db.String(64), unique=True, index=True)
     patient_name = db.Column(db.String(120), nullable=False)
     patient_phone = db.Column(db.String(30), nullable=False)
     description = db.Column(db.Text, nullable=False, default="Not confirmed")

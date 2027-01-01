@@ -1,3 +1,4 @@
+import secrets
 import uuid
 from datetime import datetime, timezone
 
@@ -9,6 +10,7 @@ from app.models.user import User
 from app.models.call import Call
 from app.models.call_report import CallReport
 from app.models.emergency import Emergency
+from app.models.waiting_call import WaitingCall
 from app.routes.signal import clear_signal_room
 
 calls_bp = Blueprint("calls", __name__)
@@ -46,6 +48,16 @@ def _report_values(value):
             return None, f"report.{field} must be a string of at most 5000 characters."
         report[field] = content.strip() or "Not confirmed"
     return report, None
+
+
+def _patient_report_token(call_id):
+    waiting_call = WaitingCall.query.filter_by(call_id=call_id).first()
+    if not waiting_call:
+        return None
+    if not waiting_call.report_pass_token:
+        waiting_call.report_pass_token = secrets.token_urlsafe(32)
+        db.session.commit()
+    return waiting_call.report_pass_token
 
 
 @calls_bp.post("/create")
@@ -200,6 +212,9 @@ def get_call_report(call_id):
     result.update({
         "patient_name": call.patient_name,
         "description": call.patient_description or "Not confirmed",
+        "patient_report_token": (
+            _patient_report_token(call.id) if report.approved_at else None
+        ),
     })
     return jsonify(result), 200
 
@@ -307,4 +322,7 @@ def approve_call_report(call_id):
     report.approved_by_name = doctor.full_name
     report.approved_at = datetime.now(timezone.utc)
     db.session.commit()
-    return jsonify({"report": report.to_dict()}), 200
+    return jsonify({
+        "report": report.to_dict(),
+        "patient_report_token": _patient_report_token(call.id),
+    }), 200

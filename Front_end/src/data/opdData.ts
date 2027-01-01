@@ -31,6 +31,12 @@ export interface OpdBooking {
   gender: string;
   phone: string;
   email: string;
+  location: string;
+  ambulanceProvider: string;
+  ambulancePhone: string;
+  bedRequested: boolean;
+  bedStatus: 'NOT_REQUESTED' | 'REQUESTED' | 'CONFIRMED' | 'DECLINED';
+  patientPassUrl?: string;
   symptoms: string;
   createdAt: string;
 }

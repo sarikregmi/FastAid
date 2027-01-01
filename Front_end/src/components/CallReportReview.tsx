@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
 import type { RecordingResult } from './callRecorder';
 
 const API = '/api';
@@ -51,6 +52,14 @@ const emptyReport = (): ReportValues => ({
   go_to_hospital: 'Not confirmed',
 });
 
+function reportPassUrl(token?: string | null): string {
+  if (!token) return '';
+  return new URL(
+    `/api/waiting-room/report/${encodeURIComponent(token)}`,
+    window.location.origin,
+  ).toString();
+}
+
 function formatBilingualTranscript(transcript?: TranscriptResult | null): string {
   const english = transcript?.text?.trim() || '';
   const source = transcript?.source_text?.trim() || '';
@@ -92,6 +101,8 @@ export default function CallReportReview({
   const [saving, setSaving] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const [approved, setApproved] = useState<{ name: string; at: string } | null>(null);
+  const [patientQrDataUrl, setPatientQrDataUrl] = useState('');
+  const [patientReportUrl, setPatientReportUrl] = useState('');
   const headers = useMemo(() => ({
     'Content-Type': 'application/json',
     Authorization: `Bearer ${localStorage.getItem('fastaid_token') || sessionStorage.getItem('fastaid_token')}`,
@@ -113,6 +124,29 @@ export default function CallReportReview({
   }, [doctorUrl, patientUrl]);
 
   useEffect(() => {
+    if (!approved) {
+      setPatientQrDataUrl('');
+      return;
+    }
+    if (!patientReportUrl) {
+      setPatientQrDataUrl('');
+      return;
+    }
+    void QRCode.toDataURL(patientReportUrl, { width: 320, margin: 2 })
+      .then(setPatientQrDataUrl)
+      .catch(() => setPatientQrDataUrl(''));
+  }, [
+    approved,
+    description,
+    doctorTranscript,
+    mergedTranscript,
+    patientName,
+    patientTranscript,
+    patientReportUrl,
+    report,
+  ]);
+
+  useEffect(() => {
     let active = true;
     if (existingReport) {
       const loadSavedReport = async () => {
@@ -125,6 +159,7 @@ export default function CallReportReview({
           setDoctorTranscript(data.doctor_transcript || '');
           setMergedTranscript(data.merged_transcript || '');
           setDraftNote(data.draft_note || '');
+          setPatientReportUrl(reportPassUrl(data.patient_report_token));
           const savedDescription = data.description || description;
           if (savedDescription && savedDescription !== 'Not confirmed') {
             setReport((current) => ({
@@ -276,6 +311,7 @@ export default function CallReportReview({
         name: data.report.approved_by_name,
         at: data.report.approved_at,
       });
+      setPatientReportUrl(reportPassUrl(data.patient_report_token));
       setAiStatus('Doctor-approved report saved as final.');
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not approve this report.');
@@ -430,9 +466,23 @@ export default function CallReportReview({
                 </button>
               )}
             {approved && (
-              <p className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">
-                Approved by {approved.name} at {new Date(approved.at).toLocaleString()}.
-              </p>
+              <div className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">
+                <p>
+                  Approved by {approved.name} at {new Date(approved.at).toLocaleString()}.
+                </p>
+                {patientQrDataUrl && (
+                  <div className="mt-3 rounded-md bg-white p-3 text-center text-[#111827]">
+                    <img
+                      src={patientQrDataUrl}
+                      alt="QR code containing the approved patient transcript and report"
+                      className="mx-auto h-64 w-64"
+                    />
+                    <p className="mt-2 text-xs text-[#475569]">
+                      Patient transcript pass — available offline in this QR code.
+                    </p>
+                  </div>
+                )}
+              </div>
             )}
             {!approved && (
               <div className="flex flex-wrap gap-3">

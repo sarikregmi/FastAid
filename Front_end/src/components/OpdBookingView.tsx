@@ -1,4 +1,5 @@
 import { Calendar, Printer, RotateCcw, Search, X } from 'lucide-react';
+import QRCode from 'qrcode';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookingPriority,
@@ -41,6 +42,12 @@ export function OpdBookingView() {
   const [gender, setGender] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [location, setLocation] = useState('');
+  const [ambulanceProvider, setAmbulanceProvider] = useState('National Ambulance');
+  const [ambulancePhone, setAmbulancePhone] = useState('102');
+  const [bedRequested, setBedRequested] = useState(false);
+  const [patientPassUrl, setPatientPassUrl] = useState('');
+  const [patientPassQr, setPatientPassQr] = useState('');
   const [symptoms, setSymptoms] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -58,6 +65,50 @@ export function OpdBookingView() {
       // Ignore storage quota errors in restricted sandboxes
     }
   }, [bookings]);
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('fastaid_opd_handoff_v1');
+      if (!raw) return;
+      const handoff = JSON.parse(raw) as {
+        patientName?: string;
+        phone?: string;
+        location?: string;
+        symptoms?: string;
+        priority?: 'emergency';
+        patientPassUrl?: string;
+      };
+      if (handoff.priority === 'emergency') setPriority('emergency');
+      if (handoff.patientName) setPatientName(handoff.patientName);
+      if (handoff.phone) setPhone(handoff.phone);
+      if (handoff.location) setLocation(handoff.location);
+      if (handoff.symptoms) setSymptoms(handoff.symptoms);
+      if (handoff.patientPassUrl) setPatientPassUrl(handoff.patientPassUrl);
+      sessionStorage.removeItem('fastaid_opd_handoff_v1');
+    } catch {
+      sessionStorage.removeItem('fastaid_opd_handoff_v1');
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!activeBooking?.patientPassUrl) {
+      setPatientPassQr('');
+      return () => {
+        active = false;
+      };
+    }
+    void QRCode.toDataURL(activeBooking.patientPassUrl, { width: 320, margin: 2 })
+      .then((qr) => {
+        if (active) setPatientPassQr(qr);
+      })
+      .catch(() => {
+        if (active) setPatientPassQr('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeBooking?.patientPassUrl]);
 
   const filteredDoctors = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -131,6 +182,9 @@ export function OpdBookingView() {
     if (phone.replace(/\D/g, '').length < 8) {
       nextErrors.phone = 'Enter a valid phone number.';
     }
+    if (isEmergency && location.trim().length < 3) {
+      nextErrors.location = 'Enter the patient current location.';
+    }
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       nextErrors.email = 'Enter a valid email address.';
     }
@@ -171,6 +225,12 @@ export function OpdBookingView() {
           gender,
           phone: phone.trim(),
           email: email.trim(),
+          location: location.trim(),
+          ambulanceProvider: isEmergency ? ambulanceProvider : '',
+          ambulancePhone: isEmergency ? ambulancePhone : '',
+          bedRequested: isEmergency && bedRequested,
+          bedStatus: isEmergency && bedRequested ? 'REQUESTED' : 'NOT_REQUESTED',
+          patientPassUrl,
           symptoms: symptoms.trim(),
           createdAt: existing ? existing.createdAt : new Date().toISOString(),
         }
@@ -197,6 +257,12 @@ export function OpdBookingView() {
           gender,
           phone: phone.trim(),
           email: email.trim(),
+          location: location.trim(),
+          ambulanceProvider: isEmergency ? ambulanceProvider : '',
+          ambulancePhone: isEmergency ? ambulancePhone : '',
+          bedRequested: isEmergency && bedRequested,
+          bedStatus: isEmergency && bedRequested ? 'REQUESTED' : 'NOT_REQUESTED',
+          patientPassUrl,
           symptoms: symptoms.trim(),
           createdAt: existing ? existing.createdAt : new Date().toISOString(),
         };
@@ -226,6 +292,11 @@ export function OpdBookingView() {
     setGender(booking.gender);
     setPhone(booking.phone);
     setEmail(booking.email);
+    setAmbulanceProvider(booking.ambulanceProvider || 'National Ambulance');
+    setAmbulancePhone(booking.ambulancePhone || '102');
+    setBedRequested(Boolean(booking.bedRequested));
+    setPatientPassUrl(booking.patientPassUrl || '');
+    setLocation(booking.location || '');
     setSymptoms(booking.symptoms);
     setErrors({});
     setShowCancelConfirm(false);
@@ -262,8 +333,6 @@ export function OpdBookingView() {
     : 'focus-visible:outline-[#0f766e]';
 
   const inputBase = `min-h-[44px] w-full rounded-md border bg-white px-3 py-2 text-sm text-[#111827] placeholder:text-[#98a2b3] transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 ${focusClass}`;
-
-  const recentBookings = bookings.slice(0, 5);
 
   return (
     <div className="panel-reveal">
@@ -409,6 +478,31 @@ export function OpdBookingView() {
                       </dd>
                     </div>
                   )}
+                  {activeBooking.location && (
+                    <div>
+                      <dt className="text-xs text-[#525866]">Location</dt>
+                      <dd className="mt-0.5 text-sm font-medium text-[#111827]">
+                        {activeBooking.location}
+                      </dd>
+                    </div>
+                  )}
+                  {activeBooking.priority === 'emergency' && activeBooking.ambulanceProvider && (
+                    <div>
+                      <dt className="text-xs text-[#525866]">Ambulance</dt>
+                      <dd className="mt-0.5 text-sm font-medium text-[#111827]">
+                        {activeBooking.ambulanceProvider} ·{' '}
+                        <span className="font-mono">{activeBooking.ambulancePhone}</span>
+                      </dd>
+                    </div>
+                  )}
+                  {activeBooking.priority === 'emergency' && activeBooking.bedRequested && (
+                    <div>
+                      <dt className="text-xs text-[#525866]">Bed request</dt>
+                      <dd className="mt-0.5 text-sm font-medium text-[#991b1b]">
+                        Requested · {activeBooking.bedStatus}
+                      </dd>
+                    </div>
+                  )}
                   <div className="sm:col-span-2">
                     <dt className="text-xs text-[#525866]">
                       {activeBooking.priority === 'emergency'
@@ -420,6 +514,22 @@ export function OpdBookingView() {
                     </dd>
                   </div>
                 </dl>
+
+                {activeBooking.patientPassUrl && patientPassQr && (
+                  <section className="mt-6 rounded-xl border border-[#d0d5dd] bg-[#fafbfc] p-4">
+                    <h2 className="font-semibold text-[#111827]">
+                      Doctor-approved transcript QR
+                    </h2>
+                    <p className="mt-1 text-xs text-[#64748b]">
+                      This is the same patient transcript pass provided by the doctor.
+                    </p>
+                    <img
+                      src={patientPassQr}
+                      alt="QR code containing the doctor-approved patient transcript and report"
+                      className="mt-3 h-64 w-64 rounded-md bg-white p-2"
+                    />
+                  </section>
+                )}
 
                 <p className="mt-6 border-t border-[#e4e7ec] pt-4 text-xs leading-relaxed text-[#525866]">
                   {activeBooking.priority === 'emergency'
@@ -494,51 +604,6 @@ export function OpdBookingView() {
                 )}
               </article>
 
-              {recentBookings.length > 0 && (
-                <div className="no-print mt-8">
-                  <h2 className="mb-3 text-base font-semibold text-[#111827]">
-                    Recent bookings
-                  </h2>
-                  <div className="space-y-2">
-                    {recentBookings.map((item) => (
-                      <button
-                        key={item.tokenId}
-                        type="button"
-                        onClick={() => {
-                          setActiveBooking(item);
-                          setShowCancelConfirm(false);
-                        }}
-                        className="flex w-full items-center justify-between gap-4 rounded-lg border border-[#d0d5dd] bg-white px-4 py-3 text-left transition-colors hover:border-[#98a2b3]"
-                      >
-                        <div className="min-w-0">
-                          <span className="block truncate text-sm font-semibold text-[#111827]">
-                            {item.patientName} · {item.tokenId}
-                          </span>
-                          <span className="mt-0.5 block truncate text-xs text-[#525866]">
-                            {item.priority === 'emergency' ? 'Emergency Priority' : item.doctorName}{' '}
-                            · {item.hospital} · {item.fee}
-                          </span>
-                        </div>
-                        <span
-                          className={`shrink-0 text-xs font-semibold whitespace-nowrap ${
-                            item.status === 'cancelled'
-                              ? 'text-[#525866]'
-                              : item.priority === 'emergency'
-                                ? 'text-[#991b1b]'
-                                : 'text-[#0f766e]'
-                          }`}
-                        >
-                          {item.status === 'cancelled'
-                            ? 'Cancelled'
-                            : item.priority === 'emergency'
-                              ? 'Priority'
-                              : 'Confirmed'}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           ) : (
             /* Booking Workspace Form + Sticky Summary */
@@ -673,6 +738,33 @@ export function OpdBookingView() {
                         {errors.hospital}
                       </p>
                     )}
+                    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                      <label className="text-sm font-medium text-[#111827]">
+                        Ambulance provider
+                        <select
+                          value={`${ambulanceProvider}|${ambulancePhone}`}
+                          onChange={(event) => {
+                            const [name, phone] = event.target.value.split('|');
+                            setAmbulanceProvider(name);
+                            setAmbulancePhone(phone);
+                          }}
+                          className="mt-1.5 w-full rounded-md border border-[#d0d5dd] px-3 py-2.5 text-sm"
+                        >
+                          <option value="National Ambulance|102">National Ambulance · 102</option>
+                          <option value="Red Cross Ambulance|1130">Red Cross Ambulance · 1130</option>
+                          <option value="City Emergency Ambulance|+977 9800000102">City Emergency · +977 9800000102</option>
+                        </select>
+                      </label>
+                      <label className="flex min-h-[68px] items-center gap-3 rounded-md border border-[#d0d5dd] px-4 py-3 text-sm font-medium">
+                        <input
+                          type="checkbox"
+                          checked={bedRequested}
+                          onChange={(event) => setBedRequested(event.target.checked)}
+                          className="h-4 w-4"
+                        />
+                        Request a hospital bed
+                      </label>
+                    </div>
                   </section>
                 ) : (
                   <section className="rounded-[14px] border border-[#d0d5dd] bg-white p-6 sm:p-7">
@@ -1023,6 +1115,33 @@ export function OpdBookingView() {
 
                     <div>
                       <label
+                        htmlFor="patientLocation"
+                        className="mb-1.5 block text-sm font-medium text-[#111827]"
+                      >
+                        Current location
+                      </label>
+                      <input
+                        id="patientLocation"
+                        type="text"
+                        value={location}
+                        onChange={(e) => {
+                          setLocation(e.target.value);
+                          clearError('location');
+                        }}
+                        placeholder="Area, landmark, or address"
+                        className={`${inputBase} ${
+                          errors.location ? 'border-[#b91c1c]' : 'border-[#d0d5dd]'
+                        }`}
+                      />
+                      {errors.location && (
+                        <p role="alert" className="mt-1 text-xs text-[#b91c1c]">
+                          {errors.location}
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label
                         htmlFor="patientSymptoms"
                         className="mb-1.5 block text-sm font-medium text-[#111827]"
                       >
@@ -1131,46 +1250,6 @@ export function OpdBookingView() {
                   </dl>
                 </div>
 
-                {recentBookings.length > 0 && (
-                  <div className="rounded-[14px] border border-[#d0d5dd] bg-white p-5">
-                    <h3 className="text-sm font-semibold text-[#111827]">Recent bookings</h3>
-                    <div className="mt-3 space-y-2">
-                      {recentBookings.map((item) => (
-                        <button
-                          key={item.tokenId}
-                          type="button"
-                          onClick={() => {
-                            setActiveBooking(item);
-                            setShowCancelConfirm(false);
-                            window.scrollTo({ top: 0, behavior: 'smooth' });
-                          }}
-                          className="flex w-full items-center justify-between gap-3 rounded-lg border border-[#e4e7ec] bg-[#fafbfc] px-3 py-2.5 text-left transition-colors hover:border-[#98a2b3]"
-                        >
-                          <div className="min-w-0">
-                            <span className="block truncate text-xs font-semibold text-[#111827]">
-                              {item.patientName} · {item.tokenId}
-                            </span>
-                            <span className="mt-0.5 block truncate text-[11px] text-[#525866]">
-                              {item.priority === 'emergency' ? 'Emergency' : item.doctorName} ·{' '}
-                              {item.fee}
-                            </span>
-                          </div>
-                          <span
-                            className={`shrink-0 text-[11px] font-semibold whitespace-nowrap ${
-                              item.status === 'cancelled'
-                                ? 'text-[#525866]'
-                                : item.priority === 'emergency'
-                                  ? 'text-[#991b1b]'
-                                  : 'text-[#0f766e]'
-                            }`}
-                          >
-                            {item.status === 'cancelled' ? 'Cancelled' : 'Open'}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </aside>
             </div>
           )}

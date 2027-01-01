@@ -57,6 +57,36 @@ def create_app(test_config=None):
 
     with app.app_context():
         db.create_all()
+        if db.engine.dialect.name == "sqlite":
+            inspector = db.inspect(db.engine)
+            waiting_columns = {
+                column["name"]
+                for column in inspector.get_columns("waiting_calls")
+            }
+            call_columns = {
+                column["name"]
+                for column in inspector.get_columns("call")
+            }
+            if "report_pass_token" not in waiting_columns:
+                db.session.execute(db.text(
+                    "ALTER TABLE waiting_calls ADD COLUMN report_pass_token VARCHAR(64)"
+                ))
+            db.session.execute(db.text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS "
+                "ix_waiting_calls_report_pass_token "
+                "ON waiting_calls (report_pass_token)"
+            ))
+            if "description" not in waiting_columns:
+                db.session.execute(db.text(
+                    "ALTER TABLE waiting_calls ADD COLUMN description TEXT "
+                    "NOT NULL DEFAULT 'Not confirmed'"
+                ))
+            if "patient_description" not in call_columns:
+                db.session.execute(db.text(
+                    "ALTER TABLE call ADD COLUMN patient_description TEXT "
+                    "NOT NULL DEFAULT 'Not confirmed'"
+                ))
+            db.session.commit()
 
     @app.get("/api/health")
     def health():

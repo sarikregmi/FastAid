@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Phone, Video, PhoneOff, LogOut, Clock } from 'lucide-react';
 import CallReportReview from './CallReportReview';
+import { AMBULANCE_PROVIDERS } from '../data/ambulanceProviders';
 import type { RecordingResult } from './callRecorder';
 import VideoRoom, { type VideoRoomHandle } from './VideoRoom';
 
@@ -36,6 +37,31 @@ interface WaitingCall {
   position: number;
 }
 
+interface EmergencyCase {
+  id: number;
+  patient_name: string | null;
+  patient_phone: string | null;
+  location: string | null;
+  condition: string;
+  critical: boolean;
+  status: string;
+  ambulance_status: string;
+  hospital_name: string | null;
+  hospital_status: string;
+  created_at: string;
+}
+
+interface AmbulanceRequest {
+  id: string;
+  patientName: string;
+  phone: string;
+  location: string;
+  providerName: string;
+  providerPhone: string;
+  status: string;
+  createdAt: string;
+}
+
 interface OpdBooking {
   tokenId: string;
   queueNumber: number | null;
@@ -52,6 +78,11 @@ interface OpdBooking {
   gender: string;
   phone: string;
   email: string;
+  location?: string;
+  ambulanceProvider?: string;
+  ambulancePhone?: string;
+  bedRequested?: boolean;
+  bedStatus?: 'NOT_REQUESTED' | 'REQUESTED' | 'CONFIRMED' | 'DECLINED';
   symptoms: string;
   createdAt: string;
 }
@@ -73,6 +104,10 @@ export default function ConsultationDashboard({ onLogout }: Props) {
   const [patientDescription, setPatientDescription] = useState('');
   const [patientDetails, setPatientDetails] = useState('');
   const [opdBookings, setOpdBookings] = useState<OpdBooking[]>([]);
+  const [emergencyCases, setEmergencyCases] = useState<EmergencyCase[]>([]);
+  const [hospitalAlerts, setHospitalAlerts] = useState<EmergencyCase[]>([]);
+  const [ambulanceRequests, setAmbulanceRequests] = useState<AmbulanceRequest[]>([]);
+  const [bedRequests, setBedRequests] = useState<OpdBooking[]>([]);
   const [selectedOpdBookingId, setSelectedOpdBookingId] = useState('');
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
   const [history, setHistory] = useState<CallRecord[]>([]);
@@ -105,9 +140,57 @@ export default function ConsultationDashboard({ onLogout }: Props) {
         localStorage.getItem('fastaid_opd_bookings_v1') || '[]'
       );
       setOpdBookings(Array.isArray(stored) ? stored : []);
+      setBedRequests(
+        Array.isArray(stored)
+          ? stored.filter(
+              (booking: OpdBooking) =>
+                booking.priority === 'emergency' && booking.bedRequested
+            )
+          : []
+      );
     } catch {
       setOpdBookings([]);
     }
+  };
+
+  const updateBedRequest = (tokenId: string, bedStatus: 'CONFIRMED' | 'DECLINED') => {
+    try {
+      const stored = JSON.parse(
+        localStorage.getItem('fastaid_opd_bookings_v1') || '[]'
+      );
+      if (!Array.isArray(stored)) return;
+      const updated = stored.map((booking: OpdBooking) =>
+        booking.tokenId === tokenId ? { ...booking, bedStatus } : booking
+      );
+      localStorage.setItem('fastaid_opd_bookings_v1', JSON.stringify(updated));
+      loadOpdBookings();
+    } catch {
+      setWaitingError('Could not update the bed request.');
+    }
+  };
+
+  const loadAmbulanceRequests = () => {
+    if (user?.role !== 'dispatcher') return;
+    try {
+      const stored = JSON.parse(
+        localStorage.getItem('fastaid_ambulance_requests_v1') || '[]'
+      );
+      setAmbulanceRequests(Array.isArray(stored) ? stored : []);
+    } catch {
+      setAmbulanceRequests([]);
+    }
+  };
+
+  const updateAmbulanceRequest = (id: string, providerName: string, providerPhone: string) => {
+    setAmbulanceRequests((current) => {
+      const updated = current.map((request) =>
+        request.id === id
+          ? { ...request, providerName, providerPhone, status: 'DISPATCH_ASSIGNED' }
+          : request
+      );
+      localStorage.setItem('fastaid_ambulance_requests_v1', JSON.stringify(updated));
+      return updated;
+    });
   };
 
   const loadHistory = async () => {
@@ -122,6 +205,63 @@ export default function ConsultationDashboard({ onLogout }: Props) {
       setHistory(data);
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  const loadEmergencyCases = async () => {
+    if (user?.role !== 'dispatcher') return;
+    try {
+      const response = await fetch(`${API}/emergencies/`, { headers });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not load emergency cases.');
+      setEmergencyCases(Array.isArray(data.emergencies) ? data.emergencies : []);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const updateAmbulanceStatus = async (caseId: number, status: string) => {
+    try {
+      const response = await fetch(`${API}/emergencies/${caseId}/ambulance`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ status }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not update ambulance status.');
+      await loadEmergencyCases();
+    } catch (err) {
+      setWaitingError(err instanceof Error ? err.message : 'Could not update ambulance status.');
+    }
+  };
+
+  const loadHospitalAlerts = async () => {
+    if (user?.role !== 'hospital_staff') return;
+    try {
+      const response = await fetch(`${API}/emergencies/hospital-alerts`, { headers });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not load hospital alerts.');
+      setHospitalAlerts(Array.isArray(data.alerts) ? data.alerts : []);
+    } catch (err) {
+      setWaitingError(err instanceof Error ? err.message : 'Could not load hospital alerts.');
+    }
+  };
+
+  const respondToHospitalAlert = async (caseId: number, accepted: boolean) => {
+    try {
+      const response = await fetch(`${API}/emergencies/${caseId}/hospital-response`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          accepted,
+          room: accepted ? 'Emergency Receiving Bay' : undefined,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not respond to the alert.');
+      await loadHospitalAlerts();
+    } catch (err) {
+      setWaitingError(err instanceof Error ? err.message : 'Could not respond to the alert.');
     }
   };
 
@@ -145,6 +285,9 @@ export default function ConsultationDashboard({ onLogout }: Props) {
   useEffect(() => {
     loadHistory();
     void loadWaitingCalls();
+    void loadEmergencyCases();
+    void loadHospitalAlerts();
+    loadAmbulanceRequests();
     loadOpdBookings();
     const handleStorage = (event: StorageEvent) => {
       if (event.key === 'fastaid_opd_bookings_v1') loadOpdBookings();
@@ -336,6 +479,50 @@ export default function ConsultationDashboard({ onLogout }: Props) {
             </section>
           )}
 
+          {user?.role === 'hospital_staff' && (
+            <section className="mb-8 rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
+              <h3 className="text-lg font-semibold">Bed requests</h3>
+              {bedRequests.length === 0 ? (
+                <p className="mt-3 text-sm text-[#64748b]">No bed requests are waiting.</p>
+              ) : (
+                <div className="mt-4 divide-y divide-[#e2e8f0]">
+                  {bedRequests.map((booking) => (
+                    <div key={booking.tokenId} className="flex flex-wrap items-start justify-between gap-4 py-4">
+                      <div>
+                        <p className="font-semibold">{booking.patientName}</p>
+                        <p className="mt-1 text-sm text-[#475569]">
+                          <span className="font-medium">Location:</span>{' '}
+                          {booking.location || 'Not confirmed'}
+                        </p>
+                        <p className="mt-1 text-xs text-[#64748b]">
+                          Token: {booking.tokenId} · Bed status: {booking.bedStatus}
+                        </p>
+                      </div>
+                      {booking.bedStatus === 'REQUESTED' && (
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => updateBedRequest(booking.tokenId, 'CONFIRMED')}
+                            className="rounded-md bg-[#0f766e] px-4 py-2 text-sm font-semibold text-white"
+                          >
+                            Confirm bed
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateBedRequest(booking.tokenId, 'DECLINED')}
+                            className="rounded-md border border-[#d0d5dd] px-4 py-2 text-sm font-semibold"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
           <div className="overflow-hidden rounded-xl border border-[#e2e8f0] bg-white">
             <VideoRoom
               ref={videoRoomRef}
@@ -379,7 +566,211 @@ export default function ConsultationDashboard({ onLogout }: Props) {
           </p>
         </div>
 
-        {user?.role === 'doctor' && (
+        {user?.role === 'hospital_staff' && (
+          <section className="mb-8 rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-semibold">Hospital emergency alerts</h3>
+                <p className="mt-1 text-sm text-[#64748b]">
+                  Accept or decline emergency patients sent to your hospital.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadHospitalAlerts()}
+                className="text-sm font-medium text-[#0f766e] hover:underline"
+              >
+                Refresh
+              </button>
+            </div>
+            {waitingError && (
+              <p role="alert" className="mb-3 text-sm text-red-600">{waitingError}</p>
+            )}
+            {hospitalAlerts.length === 0 ? (
+              <p className="text-sm text-[#64748b]">No pending hospital alerts.</p>
+            ) : (
+              <div className="divide-y divide-[#e2e8f0]">
+                {hospitalAlerts.map((alert) => (
+                  <div key={alert.id} className="flex flex-wrap items-start justify-between gap-4 py-4">
+                    <div>
+                      <p className="font-semibold">{alert.patient_name || 'Patient not named'}</p>
+                      <p className="mt-1 text-sm text-[#475569]">
+                        <span className="font-medium">Location:</span>{' '}
+                        {alert.location || 'Not confirmed'}
+                      </p>
+                      <p className="mt-1 text-sm text-[#475569]">
+                        <span className="font-medium">Condition:</span> {alert.condition}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void respondToHospitalAlert(alert.id, true)}
+                        className="rounded-md bg-[#0f766e] px-4 py-2 text-sm font-semibold text-white"
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void respondToHospitalAlert(alert.id, false)}
+                        className="rounded-md border border-[#d0d5dd] px-4 py-2 text-sm font-semibold"
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {user?.role === 'dispatcher' && (
+          <section className="mb-8 rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
+            <div className="mb-5 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-semibold">Ambulance bookings</h3>
+                <p className="mt-1 text-sm text-[#64748b]">
+                  Patient phone number and location are sent to the dispatcher.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadAmbulanceRequests}
+                className="text-sm font-medium text-[#0f766e] hover:underline"
+              >
+                Refresh
+              </button>
+            </div>
+            {ambulanceRequests.length === 0 ? (
+              <p className="text-sm text-[#64748b]">No ambulance bookings are waiting.</p>
+            ) : (
+              <div className="divide-y divide-[#e2e8f0]">
+                {ambulanceRequests.map((request) => (
+                  <div key={request.id} className="flex flex-wrap items-start justify-between gap-4 py-4">
+                    <div>
+                      <p className="font-semibold">{request.patientName}</p>
+                      <p className="mt-1 text-sm text-[#475569]">
+                        <span className="font-medium">Phone:</span>{' '}
+                        <span className="font-mono">{request.phone}</span>
+                      </p>
+                      <p className="mt-1 text-sm text-[#475569]">
+                        <span className="font-medium">Location:</span> {request.location}
+                      </p>
+                      <p className="mt-1 text-xs text-[#64748b]">
+                        Status: {request.status} · {request.providerName} · {request.providerPhone}
+                      </p>
+                    </div>
+                    <label className="text-xs font-medium text-[#475569]">
+                      Assign ambulance
+                      <select
+                        value={
+                          AMBULANCE_PROVIDERS.find(
+                            (provider) =>
+                              provider.name === request.providerName &&
+                              provider.phone === request.providerPhone
+                          )?.id || ''
+                        }
+                        onChange={(event) => {
+                          const provider = AMBULANCE_PROVIDERS.find(
+                            (item) => item.id === event.target.value
+                          );
+                          if (provider) {
+                            updateAmbulanceRequest(
+                              request.id,
+                              provider.name,
+                              provider.phone
+                            );
+                          }
+                        }}
+                        className="mt-1 block rounded-md border border-[#cbd5e1] bg-white px-3 py-2 text-sm"
+                      >
+                        {!AMBULANCE_PROVIDERS.some(
+                          (provider) =>
+                            provider.name === request.providerName &&
+                            provider.phone === request.providerPhone
+                        ) && <option value="">Current provider</option>}
+                        {AMBULANCE_PROVIDERS.map((provider) => (
+                          <option key={provider.id} value={provider.id}>
+                            {provider.name} · {provider.phone}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {user?.role === 'dispatcher' && (
+          <section className="mb-8 rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-semibold">Ambulance dispatch</h3>
+                <p className="mt-1 text-sm text-[#64748b]">
+                  Review emergency patients, locations, and ambulance status.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadEmergencyCases()}
+                className="text-sm font-medium text-[#0f766e] hover:underline"
+              >
+                Refresh
+              </button>
+            </div>
+            {waitingError && (
+              <p role="alert" className="mb-3 text-sm text-red-600">{waitingError}</p>
+            )}
+            {emergencyCases.length === 0 ? (
+              <p className="text-sm text-[#64748b]">No emergency cases are active.</p>
+            ) : (
+              <div className="divide-y divide-[#e2e8f0]">
+                {emergencyCases.map((emergencyCase) => (
+                  <div key={emergencyCase.id} className="py-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="font-semibold">
+                          {emergencyCase.patient_name || 'Patient not named'}
+                        </p>
+                        <p className="mt-1 text-sm text-[#475569]">
+                          <span className="font-medium">Location:</span>{' '}
+                          {emergencyCase.location || 'Not confirmed'}
+                        </p>
+                        <p className="mt-1 text-sm text-[#475569]">
+                          <span className="font-medium">Condition:</span>{' '}
+                          {emergencyCase.condition}
+                        </p>
+                        <p className="mt-1 text-xs text-[#64748b]">
+                          Status: {emergencyCase.status} · Ambulance: {emergencyCase.ambulance_status}
+                        </p>
+                      </div>
+                      <label className="text-xs font-medium text-[#475569]">
+                        Ambulance status
+                        <select
+                          value={emergencyCase.ambulance_status}
+                          onChange={(event) =>
+                            void updateAmbulanceStatus(emergencyCase.id, event.target.value)
+                          }
+                          className="mt-1 block rounded-md border border-[#cbd5e1] bg-white px-3 py-2 text-sm"
+                        >
+                          <option value="NOT_CALLED">Not called</option>
+                          <option value="CALLED">Called</option>
+                          <option value="OWN_VEHICLE">Own vehicle</option>
+                          <option value="NOT_NEEDED">Not needed</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {(user?.role === 'doctor' || user?.role === 'dispatcher') && (
           <section className="mb-8 rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
             <div className="mb-5">
               <h3 className="text-lg font-semibold">OPD patients</h3>
@@ -419,6 +810,11 @@ export default function ConsultationDashboard({ onLogout }: Props) {
                           {booking.age || 'Age not confirmed'} · {booking.gender || 'Gender not confirmed'}
                           {' · '}{booking.phone}
                         </p>
+                        {booking.location && (
+                          <p className="mt-1 text-sm text-[#475569]">
+                            <span className="font-medium">Location:</span> {booking.location}
+                          </p>
+                        )}
                         <p className="mt-1 text-sm text-[#475569]">
                           <span className="font-medium">Reason:</span> {booking.symptoms}
                         </p>
@@ -498,6 +894,7 @@ export default function ConsultationDashboard({ onLogout }: Props) {
           </section>
         )}
 
+        {user?.role === 'doctor' && (
         <section className="rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
           <h3 className="text-lg font-semibold">Start a consultation</h3>
 
@@ -547,7 +944,9 @@ export default function ConsultationDashboard({ onLogout }: Props) {
             </button>
           </div>
         </section>
+        )}
 
+        {user?.role === 'doctor' && (
         <section className="mt-8 rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
           <div className="mb-5 flex items-center justify-between">
             <h3 className="text-lg font-semibold">Consultation history</h3>
@@ -617,6 +1016,7 @@ export default function ConsultationDashboard({ onLogout }: Props) {
             </div>
           )}
         </section>
+        )}
       </main>
     </div>
   );

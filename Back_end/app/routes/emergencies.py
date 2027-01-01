@@ -145,6 +145,24 @@ def create_emergency():
     return jsonify({"emergency": emergency.to_dict()}), 201
 
 
+@emergencies_bp.get("/")
+@jwt_required()
+def list_emergencies():
+    user = _current_user()
+    if not user:
+        return jsonify({"error": "User not found."}), 404
+    if user.role == "dispatcher":
+        cases = Emergency.query.order_by(Emergency.created_at.desc()).all()
+    elif user.role == "doctor":
+        cases = Emergency.query.filter(
+            (Emergency.created_by_id == user.id)
+            | (Emergency.assigned_doctor_id == user.id)
+        ).order_by(Emergency.created_at.desc()).all()
+    else:
+        return jsonify({"error": "Dispatcher or doctor access required."}), 403
+    return jsonify({"emergencies": [case.to_dict() for case in cases]}), 200
+
+
 @emergencies_bp.get("/hospital-alerts")
 @jwt_required()
 def hospital_alerts():

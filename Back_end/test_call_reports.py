@@ -148,6 +148,14 @@ class CallReportTests(unittest.TestCase):
         )
         self.assertEqual(save.status_code, 200)
         self.assertEqual(save.get_json()["report"]["report_status"], "draft")
+        with self.app.app_context():
+            waiting_call = WaitingCall.query.filter_by(call_id=self.call_id).one()
+            waiting_call.report_pass_token = "test-report-pass"
+            db.session.commit()
+        unapproved_pass = self.client.get(
+            "/api/waiting-room/report/test-report-pass"
+        )
+        self.assertEqual(unapproved_pass.status_code, 404)
 
         approve = self.client.post(
             f"/api/calls/{self.call_id}/report/approve",
@@ -162,6 +170,16 @@ class CallReportTests(unittest.TestCase):
         self.assertEqual(result["ai_draft_report"], report_fields)
         self.assertEqual(result["ai_draft_note"], "Original AI draft")
         self.assertEqual(result["final_report"]["what_happened"], "Doctor verified event")
+        report_pass_token = approve.get_json()["patient_report_token"]
+        self.assertTrue(report_pass_token)
+        patient_pass = self.client.get(
+            f"/api/waiting-room/report/{report_pass_token}"
+        )
+        self.assertEqual(patient_pass.status_code, 200)
+        self.assertEqual(
+            patient_pass.get_json()["approved_report"]["what_happened"],
+            "Doctor verified event",
+        )
         self.assertEqual(
             result["draft_report"]["what_happened"],
             "Reviewed event",

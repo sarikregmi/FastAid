@@ -1,5 +1,7 @@
 import { ArrowLeft, Clock, PhoneCall, Video, XCircle } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import { AMBULANCE_PROVIDERS } from '../data/ambulanceProviders';
 import VideoRoom from './VideoRoom';
 
 interface EmergencyCallPageProps {
@@ -7,7 +9,15 @@ interface EmergencyCallPageProps {
   onOpenOpd: () => void;
 }
 
-type EmergencyStep = 'form' | 'choose' | 'waiting' | 'calling' | 'ended';
+type EmergencyStep =
+  | 'form'
+  | 'ambulance_choice'
+  | 'ambulance'
+  | 'ambulance_confirmed'
+  | 'choose'
+  | 'waiting'
+  | 'calling'
+  | 'ended';
 type CallType = 'audio' | 'video';
 
 interface AcceptedCall {
@@ -27,12 +37,20 @@ export function EmergencyCallPage({
   const [step, setStep] = useState<EmergencyStep>('form');
   const [patientName, setPatientName] = useState('');
   const [patientPhone, setPatientPhone] = useState('');
+  const [patientLocation, setPatientLocation] = useState('');
   const [formError, setFormError] = useState('');
   const [requestError, setRequestError] = useState('');
   const [requesting, setRequesting] = useState(false);
   const [ticket, setTicket] = useState<string | null>(null);
   const [position, setPosition] = useState<number | null>(null);
   const [acceptedCall, setAcceptedCall] = useState<AcceptedCall | null>(null);
+  const [selectedAmbulance, setSelectedAmbulance] = useState(AMBULANCE_PROVIDERS[0]);
+  const [ambulanceWithDoctor, setAmbulanceWithDoctor] = useState(false);
+  const [patientPassUrl, setPatientPassUrl] = useState('');
+  const [patientPassQr, setPatientPassQr] = useState('');
+  const [patientPassStatus, setPatientPassStatus] = useState(
+    'The approved doctor report QR will appear here when it is ready.'
+  );
 
   useEffect(() => {
     if (!ticket || (step !== 'waiting' && step !== 'calling')) return;
@@ -78,6 +96,61 @@ export function EmergencyCallPage({
     };
   }, [step, ticket]);
 
+  useEffect(() => {
+    if (!ticket || step !== 'ended') return;
+
+    let active = true;
+    let inFlight = false;
+    const fetchPatientPass = async () => {
+      if (inFlight || patientPassQr) return;
+      inFlight = true;
+      try {
+        const response = await fetch(`${API}/waiting-room/status/report`, {
+          headers: { 'X-Waiting-Ticket': ticket },
+        });
+        const data = await response.json();
+        if (!active) return;
+        if (response.status === 409) {
+          setPatientPassStatus('Waiting for the doctor to approve the report…');
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(data.error || 'Could not load the approved doctor report.');
+        }
+        if (!data.patient_report_token) {
+          throw new Error('The approved report pass URL is missing.');
+        }
+        const reportUrl = new URL(
+          `/api/waiting-room/report/${encodeURIComponent(data.patient_report_token)}`,
+          window.location.origin,
+        ).toString();
+        const qr = await QRCode.toDataURL(reportUrl, {
+          width: 320,
+          margin: 2,
+        });
+        if (!active) return;
+        setPatientPassUrl(reportUrl);
+        setPatientPassQr(qr);
+        setPatientPassStatus('Your doctor-approved transcript pass is ready.');
+      } catch (error) {
+        if (active) {
+          setPatientPassStatus(
+            error instanceof Error ? error.message : 'Could not load the approved doctor report.'
+          );
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void fetchPatientPass();
+    const interval = window.setInterval(() => void fetchPatientPass(), 5000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [patientPassQr, step, ticket]);
+
   const handleSubmitDetails = (event: React.FormEvent) => {
     event.preventDefault();
     if (patientName.trim().length < 2) {
@@ -88,8 +161,46 @@ export function EmergencyCallPage({
       setFormError('Please enter a valid phone number.');
       return;
     }
+    if (patientLocation.trim().length < 3) {
+      setFormError('Please enter your current location.');
+      return;
+    }
     setFormError('');
-    setStep('choose');
+    setStep(
+      sessionStorage.getItem('fastaid_ambulance_mode') === 'true'
+        ? 'ambulance'
+        : 'ambulance_choice'
+    );
+  };
+
+  const bookAmbulance = () => {
+    const request = {
+      id: `AMB-${Math.floor(100000 + Math.random() * 900000)}`,
+      patientName: patientName.trim(),
+      phone: patientPhone.trim(),
+      location: patientLocation.trim(),
+      providerName: selectedAmbulance.name,
+      providerPhone: selectedAmbulance.phone,
+      status: 'DISPATCH_REQUESTED',
+      createdAt: new Date().toISOString(),
+    };
+    try {
+      const raw = localStorage.getItem('fastaid_ambulance_requests_v1');
+      const existing = raw ? JSON.parse(raw) : [];
+      localStorage.setItem(
+        'fastaid_ambulance_requests_v1',
+        JSON.stringify([request, ...(Array.isArray(existing) ? existing : [])])
+      );
+      if (ambulanceWithDoctor) {
+        setRequestError('');
+        void requestCall('audio');
+      } else {
+        setStep('ambulance_confirmed');
+      }
+      setRequestError('');
+    } catch {
+      setRequestError('Could not save the ambulance booking.');
+    }
   };
 
   const requestCall = async (callType: CallType) => {
@@ -102,6 +213,8 @@ export function EmergencyCallPage({
         body: JSON.stringify({
           patient_name: patientName.trim(),
           patient_phone: patientPhone.trim(),
+          location: patientLocation.trim(),
+          description: `Location: ${patientLocation.trim()}`,
           call_type: callType,
         }),
       });
@@ -205,6 +318,20 @@ export function EmergencyCallPage({
                   className="min-h-[48px] w-full rounded-lg border border-[#d0d5dd] bg-white px-3.5 py-2.5 text-sm focus-visible:outline-2 focus-visible:outline-[#b91c1c]"
                 />
               </div>
+              <div>
+                <label htmlFor="emergencyLocation" className="mb-1.5 block text-sm font-medium">
+                  Current location
+                </label>
+                <input
+                  id="emergencyLocation"
+                  type="text"
+                  autoComplete="street-address"
+                  value={patientLocation}
+                  onChange={(event) => setPatientLocation(event.target.value)}
+                  placeholder="Area, landmark, or address"
+                  className="min-h-[48px] w-full rounded-lg border border-[#d0d5dd] bg-white px-3.5 py-2.5 text-sm focus-visible:outline-2 focus-visible:outline-[#b91c1c]"
+                />
+              </div>
               {formError && <p role="alert" className="text-sm text-[#b91c1c]">{formError}</p>}
               <button
                 type="submit"
@@ -218,6 +345,164 @@ export function EmergencyCallPage({
               For immediate life-threatening emergencies, dial local emergency services (102 / 112)
               right away.
             </p>
+          </section>
+        )}
+
+        {step === 'ambulance_choice' && (
+          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-7 sm:p-10">
+            <p className="text-xs font-medium text-[#525866]">
+              {patientName.trim()} · {patientPhone.trim()} · {patientLocation.trim()}
+            </p>
+            <h1 className="mt-2 text-2xl font-semibold text-[#111827]">
+              Do you need an ambulance?
+            </h1>
+            <p className="mt-3 text-sm leading-relaxed text-[#525866]">
+              If no, continue with the normal doctor call options.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setAmbulanceWithDoctor(true);
+                  setStep('ambulance');
+                }}
+                className="rounded-lg bg-[#b91c1c] px-6 py-3 text-sm font-semibold text-white hover:bg-[#991b1b]"
+              >
+                Yes, book an ambulance
+              </button>
+              <button
+                type="button"
+                onClick={() => setStep('choose')}
+                className="rounded-lg border border-[#d0d5dd] px-6 py-3 text-sm font-semibold text-[#111827]"
+              >
+                No, continue to doctor call
+              </button>
+            </div>
+          </section>
+        )}
+
+        {step === 'ambulance' && (
+          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-7 sm:p-10">
+            <h1 className="text-2xl font-semibold text-[#111827]">Choose an ambulance</h1>
+            <p className="mt-3 text-sm text-[#525866]">
+              The dispatcher receives your phone number and location.
+            </p>
+            <h2 className="mt-6 text-sm font-semibold">National emergency lines</h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {AMBULANCE_PROVIDERS.slice(0, 2).map((provider) => (
+                <div
+                  key={provider.id}
+                  className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg border p-4 ${
+                    selectedAmbulance.name === provider.name
+                      ? 'border-[#b91c1c] bg-[#fef2f2]'
+                      : 'border-[#d0d5dd]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelectedAmbulance(provider)}
+                    className="min-w-0 truncate text-left font-semibold"
+                  >
+                    {provider.name}
+                  </button>
+                  <span className="text-right text-xs text-[#64748b]">{provider.location}</span>
+                  <a
+                    href={`tel:${provider.phone.replaceAll(' ', '')}`}
+                    className="font-mono text-sm text-[#0f766e] underline underline-offset-2"
+                  >
+                    {provider.phone}
+                  </a>
+                  {provider.alternatePhone ? (
+                    <a
+                      href={`tel:${provider.alternatePhone.replaceAll(' ', '')}`}
+                      className="text-right font-mono text-sm text-[#0f766e] underline underline-offset-2"
+                    >
+                      {provider.alternatePhone}
+                    </a>
+                  ) : <span />}
+                </div>
+              ))}
+            </div>
+            <div className="mt-6 rounded-lg border border-[#d0d5dd] bg-[#fafbfc] p-4">
+              <h2 className="font-semibold">Other ambulance providers</h2>
+              <p className="mt-1 text-xs text-[#64748b]">
+                Provider numbers listed by the{' '}
+                <a
+                  href="https://phcnepal.com/ambulance"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-[#0f766e] underline"
+                >
+                  PHC-Nepal ambulance directory
+                </a>
+                . Confirm availability and location coverage by phone.
+              </p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {AMBULANCE_PROVIDERS.slice(2).map((provider) => (
+                  <div
+                    key={provider.id}
+                    className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-md border bg-white p-3 ${
+                      selectedAmbulance.id === provider.id
+                        ? 'border-[#b91c1c] bg-[#fef2f2]'
+                        : 'border-[#e2e8f0]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAmbulance(provider)}
+                      className="min-w-0 truncate text-left text-sm font-semibold"
+                    >
+                      {provider.name}
+                    </button>
+                    <span className="text-right text-xs text-[#64748b]">{provider.location}</span>
+                    <a
+                      href={`tel:${provider.phone.replaceAll(' ', '')}`}
+                      className="font-mono text-sm text-[#0f766e] underline underline-offset-2"
+                    >
+                      {provider.phone}
+                    </a>
+                    {provider.alternatePhone ? (
+                      <a
+                        href={`tel:${provider.alternatePhone.replaceAll(' ', '')}`}
+                        className="text-right font-mono text-sm text-[#0f766e] underline underline-offset-2"
+                      >
+                        {provider.alternatePhone}
+                      </a>
+                    ) : <span />}
+                  </div>
+                ))}
+              </div>
+            </div>
+            {requestError && <p role="alert" className="mt-4 text-sm text-[#b91c1c]">{requestError}</p>}
+            <button
+              type="button"
+              onClick={bookAmbulance}
+              className="mt-6 w-full rounded-lg bg-[#b91c1c] px-6 py-3 text-sm font-semibold text-white"
+            >
+              {ambulanceWithDoctor
+                ? 'Book ambulance and connect to doctor'
+                : 'Confirm ambulance booking'}
+            </button>
+          </section>
+        )}
+
+        {step === 'ambulance_confirmed' && (
+          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-7 sm:p-10">
+            <h1 className="text-2xl font-semibold text-[#111827]">Ambulance booking sent</h1>
+            <p className="mt-3 text-sm text-[#525866]">
+              The dispatcher has your phone number and location. Keep your phone available.
+            </p>
+            <div className="mt-6 rounded-lg border border-[#fecaca] bg-[#fef2f2] p-4">
+              <p className="text-sm font-semibold">{selectedAmbulance.name}</p>
+              <p className="mt-1 font-mono text-sm">{selectedAmbulance.phone}</p>
+            </div>
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="mt-6 rounded-lg border border-[#d0d5dd] px-5 py-2.5 text-sm font-semibold"
+            >
+              Back to Home
+            </button>
           </section>
         )}
 
@@ -338,12 +623,30 @@ export function EmergencyCallPage({
             <p className="mt-3 text-sm text-[#525866]">
               You can request another call or book a priority OPD visit.
             </p>
+            <section className="mt-5 rounded-xl border border-[#d0d5dd] bg-[#fafbfc] p-4">
+              <h2 className="font-semibold">Doctor-approved transcript QR</h2>
+              <p role="status" className="mt-1 text-sm text-[#64748b]">
+                {patientPassStatus}
+              </p>
+              {patientPassQr && (
+                <img
+                  src={patientPassQr}
+                  alt="QR code containing the doctor-approved patient transcript and report"
+                  className="mt-3 h-64 w-64 rounded-md bg-white p-2"
+                />
+              )}
+            </section>
             <div className="mt-7 flex flex-wrap gap-3">
               <button
                 type="button"
                 onClick={() => {
                   setAcceptedCall(null);
                   setTicket(null);
+                    setPatientPassUrl('');
+                    setPatientPassQr('');
+                    setPatientPassStatus(
+                      'The approved doctor report QR will appear here when it is ready.'
+                    );
                   setStep('choose');
                 }}
                 className="rounded-lg bg-[#b91c1c] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#991b1b]"
@@ -352,7 +655,17 @@ export function EmergencyCallPage({
               </button>
               <button
                 type="button"
-                onClick={onOpenOpd}
+                onClick={() => {
+                  sessionStorage.setItem('fastaid_opd_handoff_v1', JSON.stringify({
+                    patientName: patientName.trim(),
+                    phone: patientPhone.trim(),
+                    location: patientLocation.trim(),
+                    symptoms: 'Emergency follow-up after doctor consultation',
+                    priority: 'emergency',
+                    patientPassUrl,
+                  }));
+                  onOpenOpd();
+                }}
                 className="rounded-lg border border-[#d0d5dd] px-5 py-2.5 text-sm font-semibold text-[#111827] hover:bg-gray-50"
               >
                 Book priority OPD

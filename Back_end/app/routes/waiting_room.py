@@ -9,6 +9,7 @@ from sqlalchemy import update
 
 from app import db
 from app.models.call import Call
+from app.models.call_report import CallReport
 from app.models.user import User
 from app.models.waiting_call import WaitingCall
 
@@ -17,6 +18,13 @@ waiting_room_bp = Blueprint("waiting_room", __name__)
 
 def _ticket_hash(ticket):
     return hashlib.sha256(ticket.encode("utf-8")).hexdigest()
+
+
+def _report_pass_token(waiting_call):
+    if not waiting_call.report_pass_token:
+        waiting_call.report_pass_token = secrets.token_urlsafe(32)
+        db.session.commit()
+    return waiting_call.report_pass_token
 
 
 def _waiting_call_for_ticket():
@@ -87,6 +95,7 @@ def create_waiting_call():
     ticket = secrets.token_urlsafe(32)
     waiting_call = WaitingCall(
         ticket_hash=_ticket_hash(ticket),
+        report_pass_token=secrets.token_urlsafe(32),
         patient_name=patient_name.strip(),
         patient_phone=patient_phone.strip(),
         description=description.strip() or "Not confirmed",
@@ -221,3 +230,59 @@ def cancel_patient_request():
     waiting_call.status = "CANCELLED"
     db.session.commit()
     return jsonify({"status": waiting_call.status}), 200
+
+
+@waiting_room_bp.get("/status/report")
+def get_patient_report():
+    waiting_call = _waiting_call_for_ticket()
+    if not waiting_call:
+        return jsonify({"error": "Waiting ticket not found."}), 404
+    if not waiting_call.call_id:
+        return jsonify({"error": "The doctor call is not available yet."}), 409
+
+    report = CallReport.query.filter_by(call_id=waiting_call.call_id).first()
+    if not report or not report.approved_at or not report.approved_report:
+        return jsonify({"error": "The doctor has not approved the report yet."}), 409
+
+    call = db.session.get(Call, waiting_call.call_id)
+    if not call:
+        return jsonify({"error": "The doctor call is unavailable."}), 503
+
+    return jsonify({
+        "patient_name": call.patient_name,
+        "description": call.patient_description or "Not confirmed",
+        "patient_transcript": report.patient_transcript,
+        "doctor_transcript": report.doctor_transcript,
+        "merged_transcript": report.merged_transcript,
+        "approved_report": report.approved_report,
+        "approved_by_name": report.approved_by_name,
+        "approved_at": report.approved_at.isoformat(),
+        "patient_report_token": _report_pass_token(waiting_call),
+    }), 200
+
+
+@waiting_room_bp.get("/report/<string:pass_token>")
+def get_report_by_pass(pass_token):
+    waiting_call = WaitingCall.query.filter_by(
+        report_pass_token=pass_token
+    ).first()
+    if not waiting_call or not waiting_call.call_id:
+        return jsonify({"error": "Patient report pass not found."}), 404
+
+    report = CallReport.query.filter_by(call_id=waiting_call.call_id).first()
+    if not report or not report.approved_at or not report.approved_report:
+        return jsonify({"error": "The doctor has not approved the report yet."}), 404
+    call = db.session.get(Call, waiting_call.call_id)
+    if not call:
+        return jsonify({"error": "The doctor call is unavailable."}), 404
+
+    return jsonify({
+        "patient_name": call.patient_name,
+        "description": call.patient_description or "Not confirmed",
+        "patient_transcript": report.patient_transcript,
+        "doctor_transcript": report.doctor_transcript,
+        "merged_transcript": report.merged_transcript,
+        "approved_report": report.approved_report,
+        "approved_by_name": report.approved_by_name,
+        "approved_at": report.approved_at.isoformat(),
+    }), 200

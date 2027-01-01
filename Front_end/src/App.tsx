@@ -33,6 +33,13 @@ export default function App() {
   };
 
   const navigateToEmergency = () => {
+    sessionStorage.removeItem('fastaid_ambulance_mode');
+    setActiveView('emergency');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigateToAmbulance = () => {
+    sessionStorage.setItem('fastaid_ambulance_mode', 'true');
     setActiveView('emergency');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -97,6 +104,13 @@ export default function App() {
               }`}
             >
               OPD Booking
+            </button>
+            <button
+              type="button"
+              onClick={navigateToAmbulance}
+              className="transition-colors hover:text-[#991b1b]"
+            >
+              Ambulance Booking
             </button>
             <button
               type="button"
