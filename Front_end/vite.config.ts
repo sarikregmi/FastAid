@@ -2,30 +2,44 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig, type Connect} from 'vite';
-
-const redirectToLogin: Connect.NextHandleFunction = (request, response, next) => {
-  const pathname = request.url?.split('?')[0];
-  if (pathname === '/' || pathname === '/index.html') {
-    response.writeHead(302, {Location: '/login.html'});
-    response.end();
-    return;
-  }
-  next();
-};
+import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
     plugins: [
       react(),
       tailwindcss(),
+      // Serves login.html at / in dev and preview, and outputs dist/index.html
+      // alongside dist/login.html so static preview hosts continue to resolve /.
       {
-        name: 'login-page-root-redirect',
+        name: 'serve-login-html',
         configureServer(server) {
-          server.middlewares.use(redirectToLogin);
+          server.middlewares.use((req, _res, next) => {
+            if (req.url === '/' || req.url === '/index.html' || req.url?.startsWith('/?')) {
+              const query = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+              req.url = `/login.html${query}`;
+            }
+            next();
+          });
         },
         configurePreviewServer(server) {
-          server.middlewares.use(redirectToLogin);
+          server.middlewares.use((req, _res, next) => {
+            if (req.url === '/' || req.url === '/index.html' || req.url?.startsWith('/?')) {
+              const query = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+              req.url = `/login.html${query}`;
+            }
+            next();
+          });
+        },
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const builtLogin = path.resolve(__dirname, 'dist/login.html');
+          const builtIndex = path.resolve(__dirname, 'dist/index.html');
+          if (fs.existsSync(builtLogin)) {
+            fs.copyFileSync(builtLogin, builtIndex);
+          }
         },
       },
       // Copies src/assets into dist/ so root-relative URLs like
@@ -47,6 +61,14 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        input: {
+          login: path.resolve(__dirname, 'login.html'),
+          opd: path.resolve(__dirname, 'opd.html'),
+        },
+      },
+    },
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {
@@ -58,16 +80,7 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
-    build: {
-      rollupOptions: {
-        input: {
-          login: path.resolve(__dirname, 'login.html'),
-          opd: path.resolve(__dirname, 'opd.html'),
-        },
-      },
-    },
     server: {
-      open: '/login.html',
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

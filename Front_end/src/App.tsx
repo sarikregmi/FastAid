@@ -1,15 +1,17 @@
-
-import { ArrowDown, Download, Stethoscope } from 'lucide-react';
+import { ArrowDown, Stethoscope } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { AuthCard, AuthMode } from './components/AuthCard';
 import ConsultationDashboard from './components/ConsultationDashboard';
-import { HERO_IMAGE_PATH, VERIFICATION_IMAGE_PATH } from './data/exportBundle';
-import { downloadFastAidZip } from './utils/downloadZip';
+import { EmergencyCallPage } from './components/EmergencyCallPage';
+import { HomePage } from './components/HomePage';
+import { OpdBookingView } from './components/OpdBookingView';
+import { HERO_IMAGE_PATH, VERIFICATION_IMAGE_PATH } from './data/imagePaths';
+
+type ActiveView = 'home' | 'emergency' | 'portal' | 'opd';
 
 export default function App() {
+  const [activeView, setActiveView] = useState<ActiveView>('home');
   const [authMode, setAuthMode] = useState<AuthMode>('login');
-  const [isZipping, setIsZipping] = useState(false);
-  const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [verifyImgFailed, setVerifyImgFailed] = useState(false);
   const [loggedIn, setLoggedIn] = useState(
@@ -25,19 +27,34 @@ export default function App() {
     return () => window.removeEventListener('fastaid-login', handleLogin);
   }, []);
 
-  const handleDownloadZip = async () => {
-    setIsZipping(true);
-    setDownloadMessage(null);
+  const navigateToHome = () => {
+    setActiveView('home');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
-    try {
-      await downloadFastAidZip();
-      setDownloadMessage('fastaid-auth-portal.zip downloaded.');
-      window.setTimeout(() => setDownloadMessage(null), 4000);
-    } catch {
-      setDownloadMessage('Could not create the ZIP file. Please try again.');
-    } finally {
-      setIsZipping(false);
-    }
+  const navigateToEmergency = () => {
+    setActiveView('emergency');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigateToPortalSection = (sectionId: 'hero' | 'portal' | 'verification') => {
+    const needsSwitch = activeView !== 'portal';
+    setActiveView('portal');
+    window.setTimeout(
+      () => {
+        if (sectionId === 'hero') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+        }
+      },
+      needsSwitch ? 40 : 0
+    );
+  };
+
+  const navigateToOpd = () => {
+    setActiveView('opd');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   if (loggedIn) {
@@ -46,35 +63,78 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#f6f7f8] text-[#111827]">
-      <header className="sticky top-0 z-30 border-b border-[#e4e7ec] bg-[#f6f7f8]/92 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-8 px-6 lg:px-8">
-          <a href="#hero" className="shrink-0 whitespace-nowrap text-base font-bold tracking-tight">
+      {/* Quiet Matte White Top Bar */}
+      <header className="no-print sticky top-0 z-30 border-b border-[#e4e7ec] bg-[#f6f7f8]/92 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6 lg:px-8">
+          <button
+            type="button"
+            onClick={navigateToHome}
+            className="text-base font-bold tracking-tight text-[#111827] whitespace-nowrap shrink-0"
+          >
             FastAid
-          </a>
+          </button>
 
-          <nav className="hidden items-center gap-8 text-sm text-[#525866] md:flex">
-            <a href="#portal" className="whitespace-nowrap hover:text-[#111827]">Portal</a>
-            <a href="/opd.html" className="whitespace-nowrap hover:text-[#111827]">OPD Booking</a>
+          <nav
+            aria-label="Primary navigation"
+            className="flex items-center gap-4 text-xs text-[#525866] sm:gap-8 sm:text-sm"
+          >
+            <button
+              type="button"
+              onClick={navigateToHome}
+              aria-current={activeView === 'home' ? 'page' : undefined}
+              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#111827] ${
+                activeView === 'home' ? 'font-semibold text-[#111827]' : ''
+              }`}
+            >
+              Home
+            </button>
+            <button
+              type="button"
+              onClick={navigateToOpd}
+              aria-current={activeView === 'opd' ? 'page' : undefined}
+              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#111827] ${
+                activeView === 'opd' ? 'font-semibold text-[#111827]' : ''
+              }`}
+            >
+              OPD Booking
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateToPortalSection('portal')}
+              aria-current={activeView === 'portal' ? 'page' : undefined}
+              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#111827] ${
+                activeView === 'portal' ? 'font-semibold text-[#111827]' : ''
+              }`}
+            >
+              Staff Portal
+            </button>
           </nav>
 
           <button
             type="button"
-            onClick={handleDownloadZip}
-            disabled={isZipping}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-2 rounded-md border border-[#d0d5dd] bg-white px-4 py-2 text-xs font-medium disabled:opacity-60"
+            onClick={navigateToEmergency}
+            aria-current={activeView === 'emergency' ? 'page' : undefined}
+            className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-md bg-[#b91c1c] px-3 py-2 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#991b1b] sm:px-4"
           >
-            <Download className="h-3.5 w-3.5" />
-            {isZipping ? 'Zipping...' : 'Download ZIP'}
+            Emergency<span className="hidden sm:inline">&nbsp;Help</span>
           </button>
         </div>
       </header>
 
-      {downloadMessage && (
-        <div role="status" className="border-b border-[#0f766e]/20 bg-[#f0fdfa] px-6 py-2 text-center text-sm text-[#115e59]">
-          {downloadMessage}
-        </div>
-      )}
-
+      {activeView === 'home' ? (
+        <HomePage
+          onOpenEmergency={navigateToEmergency}
+          onOpenOpd={navigateToOpd}
+          onOpenPortal={() => navigateToPortalSection('portal')}
+        />
+      ) : activeView === 'emergency' ? (
+        <EmergencyCallPage
+          onBackHome={navigateToHome}
+          onOpenOpd={navigateToOpd}
+        />
+      ) : activeView === 'opd' ? (
+        <OpdBookingView />
+      ) : (
       <main>
         <section className="bg-[#f6f7f8] py-20 lg:py-28" id="hero">
           <div className="mx-auto grid max-w-[1160px] grid-cols-1 items-start gap-12 px-6 lg:grid-cols-12 lg:gap-16 lg:px-8">
@@ -173,14 +233,41 @@ export default function App() {
           </div>
         </section>
       </main>
+      )}
 
-      <footer className="border-t border-[#e4e7ec] bg-[#f6f7f8] py-12 text-[#525866]">
+      {/* Quiet Matte White Footer */}
+      <footer className="no-print border-t border-[#e4e7ec] bg-[#f6f7f8] py-12 text-[#525866]">
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-6 px-6 lg:px-8">
           <p className="text-sm font-bold text-[#111827]">FastAid</p>
           <div className="flex flex-wrap items-center gap-8 text-sm">
-            <a href="#portal">Portal</a>
-            <a href="#verification">Verification</a>
-            <a href="/opd.html">OPD Booking</a>
+            <button
+              type="button"
+              onClick={navigateToHome}
+              className="transition-colors hover:text-[#111827]"
+            >
+              Home
+            </button>
+            <button
+              type="button"
+              onClick={navigateToEmergency}
+              className="transition-colors hover:text-[#991b1b]"
+            >
+              Emergency Help
+            </button>
+            <button
+              type="button"
+              onClick={navigateToOpd}
+              className="transition-colors hover:text-[#111827]"
+            >
+              OPD Booking
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateToPortalSection('portal')}
+              className="transition-colors hover:text-[#111827]"
+            >
+              Staff Portal
+            </button>
           </div>
         </div>
       </footer>
