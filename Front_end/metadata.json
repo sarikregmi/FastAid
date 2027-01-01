@@ -1,0 +1,6 @@
+{
+  "name": "FastAid Staff & Doctor Portal",
+  "description": "Verified login and registration portal with original license verification for FastAid doctors and medical staff.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
