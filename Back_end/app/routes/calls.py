@@ -7,6 +7,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from app import db
 from app.models.user import User
 from app.models.call import Call
+from app.models.emergency import Emergency
 
 calls_bp = Blueprint("calls", __name__)
 
@@ -25,25 +26,50 @@ def create_call():
     if call_type not in ["video", "audio"]:
         return jsonify({"error": "Invalid call type"}), 400
 
+    emergency = None
+    emergency_id = data.get("emergency_id")
+    if emergency_id is not None:
+        if user.role != "doctor":
+            return jsonify({"error": "Doctor access required to join an emergency."}), 403
+        try:
+            emergency_id = int(emergency_id)
+        except (TypeError, ValueError):
+            return jsonify({"error": "emergency_id must be an integer."}), 400
+        emergency = db.session.get(Emergency, emergency_id)
+        if not emergency:
+            return jsonify({"error": "Emergency not found."}), 404
+        if emergency.call_id is not None:
+            return jsonify({"error": "A call is already linked to this emergency."}), 409
+        if emergency.assigned_doctor_id not in {None, user.id}:
+            return jsonify({"error": "Emergency is assigned to another doctor."}), 403
+        emergency.assigned_doctor_id = user.id
+
     room_id = "FastAid-" + uuid.uuid4().hex
 
     call = Call(
         doctor_id=user.id,
-        patient_name=data.get("patient_name"),
+        patient_name=data.get("patient_name")
+        or (emergency.patient_name if emergency else None),
         room_id=room_id,
         call_type=call_type
     )
 
     db.session.add(call)
+    if emergency:
+        db.session.flush()
+        emergency.call_id = call.id
     db.session.commit()
 
-    return jsonify({
+    response = {
         "message": "Call created",
         "call_id": call.id,
         "room_id": room_id,
         "room_url": f"https://meet.jit.si/{room_id}",
         "call_type": call_type
-    }), 201
+    }
+    if emergency:
+        response["emergency_id"] = emergency.id
+    return jsonify(response), 201
 
 
 @calls_bp.get("/history")
