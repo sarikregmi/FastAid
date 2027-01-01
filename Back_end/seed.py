@@ -6,12 +6,8 @@ from app.models.user import User
 
 load_dotenv()
 
-email = os.getenv("DEMO_DOCTOR_EMAIL", "").strip().lower()
-password = os.getenv("DEMO_DOCTOR_PASSWORD", "")
-if not email or not password:
-    raise SystemExit(
-        "Set DEMO_DOCTOR_EMAIL and DEMO_DOCTOR_PASSWORD before seeding."
-    )
+email = os.getenv("DEMO_DOCTOR_EMAIL", "demo@gmail.com").strip().lower()
+password = os.getenv("DEMO_DOCTOR_PASSWORD", "123")
 
 app = create_app()
 
@@ -20,6 +16,7 @@ with app.app_context():
 
     if user:
         user.password_hash = generate_password_hash(password)
+        user.role = "doctor"
         user.verification_status = "DEMO_APPROVED"
     else:
         user = User(

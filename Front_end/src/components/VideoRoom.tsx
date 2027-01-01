@@ -85,6 +85,9 @@ const VideoRoom = forwardRef<VideoRoomHandle, Props>(function VideoRoom(
       }
 
       streamRef.current = stream;
+      if (stream.getVideoTracks()[0]?.getSettings().facingMode === 'environment') {
+        setCameraFacing('environment');
+      }
       setLocalStream(stream);
       if (localRef.current) localRef.current.srcObject = stream;
       peerCall = startPeerCall({
@@ -196,44 +199,149 @@ const VideoRoom = forwardRef<VideoRoomHandle, Props>(function VideoRoom(
     const nextFacing: 'user' | 'environment' =
       cameraFacing === 'user' ? 'environment' : 'user';
     let nextStream: MediaStream | null = null;
+    let lastCameraError: unknown;
     setSwitchingCamera(true);
     try {
-      const currentDeviceId = stream.getVideoTracks()[0]?.getSettings().deviceId;
-      const cameras = (await navigator.mediaDevices.enumerateDevices())
-        .filter((device) => device.kind === 'videoinput');
-      const alternateCamera = cameras.find(
-        (camera) => camera.deviceId && camera.deviceId !== currentDeviceId
-      );
+      const currentTrack = stream.getVideoTracks()[0];
+      const currentSettings = currentTrack?.getSettings();
+      const currentDeviceId = currentSettings?.deviceId;
+      const previousFacing: 'user' | 'environment' =
+        currentSettings?.facingMode === 'environment' ? 'environment' : cameraFacing;
+      const installVideoTrack = async (track: MediaStreamTrack) => {
+        const peerCall = peerCallRef.current;
+        if (peerCall) {
+          await peerCall.replaceVideoTrack(track);
+        } else {
+          stream.getVideoTracks().forEach((current) => {
+            stream.removeTrack(current);
+            current.stop();
+          });
+          stream.addTrack(track);
+        }
+        const previewStream = new MediaStream(stream.getTracks());
+        if (localRef.current) localRef.current.srcObject = previewStream;
+        setLocalStream(previewStream);
+      };
+      const requestCamera = async (
+        video: MediaTrackConstraints,
+        expectedFacing?: 'user' | 'environment',
+      ) => {
+        try {
+          const candidate = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video,
+          });
+          const candidateTrack = candidate.getVideoTracks()[0];
+          const settings = candidateTrack?.getSettings();
+          const sameDevice =
+            currentDeviceId &&
+            settings?.deviceId &&
+            settings.deviceId === currentDeviceId;
+          const wrongFacing =
+            expectedFacing &&
+            settings?.facingMode &&
+            settings.facingMode !== expectedFacing;
+          if (!candidateTrack || sameDevice || wrongFacing) {
+            candidate.getTracks().forEach((track) => track.stop());
+            lastCameraError = new Error(
+              'The browser did not select a different camera.',
+            );
+            return null;
+          }
+          return candidate;
+        } catch (error) {
+          lastCameraError = error;
+          return null;
+        }
+      };
 
-      try {
-        nextStream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: alternateCamera
-            ? { deviceId: { exact: alternateCamera.deviceId } }
-            : { facingMode: { ideal: nextFacing } },
-        });
-      } catch (deviceError) {
-        if (!alternateCamera) throw deviceError;
-        nextStream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: { ideal: nextFacing } },
-        });
+      stream.getVideoTracks().forEach((track) => {
+        stream.removeTrack(track);
+        track.stop();
+      });
+
+      nextStream = await requestCamera(
+        { facingMode: { exact: nextFacing } },
+        nextFacing,
+      );
+      if (!nextStream) {
+        nextStream = await requestCamera(
+          { facingMode: { ideal: nextFacing } },
+          nextFacing,
+        );
+      }
+
+      if (!nextStream) {
+        let cameras: MediaDeviceInfo[] = [];
+        try {
+          cameras = (await navigator.mediaDevices.enumerateDevices())
+            .filter((device) => device.kind === 'videoinput' && device.deviceId)
+            .filter((device) => device.deviceId !== currentDeviceId);
+        } catch (error) {
+          lastCameraError = error;
+        }
+        const targetLabel = nextFacing === 'environment'
+          ? /(back|rear|environment)/i
+          : /(front|user|facetime)/i;
+        const orderedCameras = [
+          ...cameras.filter((device) => targetLabel.test(device.label)),
+          ...cameras.filter((device) => !targetLabel.test(device.label)),
+        ];
+        for (const camera of orderedCameras) {
+          nextStream = await requestCamera(
+            { deviceId: { exact: camera.deviceId } },
+            nextFacing,
+          );
+          if (nextStream) break;
+        }
+      }
+
+      if (!nextStream) {
+        const switchError =
+          lastCameraError instanceof Error
+            ? lastCameraError.message
+            : 'No alternate camera is available.';
+        const restoreConstraints: MediaTrackConstraints[] = currentDeviceId
+          ? [
+              { deviceId: { exact: currentDeviceId } },
+              { facingMode: { ideal: previousFacing } },
+            ]
+          : [{ facingMode: { ideal: previousFacing } }];
+        let restoreError: unknown;
+        let restoredTrack: MediaStreamTrack | undefined;
+        try {
+          for (const video of restoreConstraints) {
+            try {
+              const restored = await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video,
+              });
+              restoredTrack = restored.getVideoTracks()[0];
+              if (!restoredTrack) {
+                restored.getTracks().forEach((track) => track.stop());
+                throw new Error('The previous camera did not provide a video track.');
+              }
+              break;
+            } catch (error) {
+              restoreError = error;
+            }
+          }
+          if (!restoredTrack) throw restoreError;
+          await installVideoTrack(restoredTrack);
+        } catch (error) {
+          const restoreMessage =
+            error instanceof Error
+              ? error.message
+              : 'The previous camera could not be restored.';
+          throw new Error(
+            `${switchError} The previous camera could not be restored: ${restoreMessage}`,
+          );
+        }
+        throw new Error(switchError);
       }
       const nextTrack = nextStream.getVideoTracks()[0];
       if (!nextTrack) throw new Error('The selected camera did not provide a video track.');
-      if (nextTrack.getSettings().deviceId === currentDeviceId && cameras.length > 1) {
-        throw new Error('The browser did not provide a different camera.');
-      }
-      await peerCallRef.current?.replaceVideoTrack(nextTrack);
-      if (!peerCallRef.current) {
-        stream.getVideoTracks().forEach((current) => {
-          stream.removeTrack(current);
-          current.stop();
-        });
-        stream.addTrack(nextTrack);
-      }
-      if (localRef.current) localRef.current.srcObject = stream;
-      setLocalStream(new MediaStream(stream.getTracks()));
+      await installVideoTrack(nextTrack);
       setCameraFacing(nextFacing);
       setStatus(nextFacing === 'environment' ? 'Back camera active.' : 'Front camera active.');
     } catch (error) {
