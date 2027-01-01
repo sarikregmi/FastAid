@@ -47,12 +47,10 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
   const [confirmation, setConfirmation] =
     useState<ConfirmationState | null>(null);
 
-  // Login fields
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
 
-  // Registration fields
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -113,7 +111,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
     }
   };
 
-  // LOGIN: Connect to Flask backend
+  // LOGIN
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -175,6 +173,9 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
           ['Status', data.user.verification_status],
         ],
       });
+
+      // Open the consultation dashboard after successful login.
+      window.dispatchEvent(new Event('fastaid-login'));
     } catch (error) {
       setErrors({
         loginIdentifier:
@@ -187,7 +188,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
     }
   };
 
-  // REGISTRATION: Connect to Flask backend
+  // REGISTRATION
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -332,7 +333,6 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
   const inputBase =
     'min-h-[44px] w-full rounded-md border bg-white px-3 py-2 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#0f766e]';
 
-  // CONFIRMATION SCREEN
   if (confirmation) {
     return (
       <div
@@ -419,7 +419,6 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
         </p>
       </div>
 
-      {/* Login / Register switch */}
       <div
         className="mb-5 grid grid-cols-2 gap-1 rounded-[10px] bg-[#f1f5f9] p-1"
         role="tablist"
@@ -454,17 +453,12 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
         </button>
       </div>
 
-      {/* Doctor / Staff switch */}
       <div className="mb-4">
         <span className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
           Account Role
         </span>
 
-        <div
-          className="grid grid-cols-2 gap-2"
-          role="radiogroup"
-          aria-label="Account role"
-        >
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Account role">
           <button
             type="button"
             role="radio"
@@ -473,7 +467,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
             className={`min-h-[44px] rounded-md border px-4 py-2 text-sm font-semibold whitespace-nowrap transition-colors ${
               role === 'doctor'
                 ? 'border-[#0f766e] bg-[#f0fdfa] text-[#115e59]'
-                : 'border-[#e2e8f0] bg-white text-[#475569] hover:border-[#cbd5e1] hover:text-[#0f172a]'
+                : 'border-[#e2e8f0] bg-white text-[#475569] hover:border-[#cbd5e1]'
             }`}
           >
             Doctor
@@ -487,7 +481,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
             className={`min-h-[44px] rounded-md border px-4 py-2 text-sm font-semibold whitespace-nowrap transition-colors ${
               role === 'staff'
                 ? 'border-[#0f766e] bg-[#f0fdfa] text-[#115e59]'
-                : 'border-[#e2e8f0] bg-white text-[#475569] hover:border-[#cbd5e1] hover:text-[#0f172a]'
+                : 'border-[#e2e8f0] bg-white text-[#475569] hover:border-[#cbd5e1]'
             }`}
           >
             Staff
@@ -495,7 +489,6 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
         </div>
       </div>
 
-      {/* LOGIN FORM */}
       {mode === 'login' ? (
         <form
           key="login-form"
@@ -504,10 +497,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
           noValidate
         >
           <div>
-            <label
-              htmlFor="login-identifier"
-              className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
-            >
+            <label htmlFor="login-identifier" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
               Email Address
             </label>
 
@@ -521,11 +511,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                 clearError('loginIdentifier');
               }}
               placeholder="doctor@hospital.org"
-              className={`${inputBase} ${
-                errors.loginIdentifier
-                  ? 'border-[#b91c1c] bg-[#fef2f2]'
-                  : 'border-[#cbd5e1]'
-              }`}
+              className={`${inputBase} ${errors.loginIdentifier ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'}`}
             />
 
             {errors.loginIdentifier && (
@@ -537,10 +523,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <label
-                htmlFor="login-password"
-                className="text-[13px] font-semibold text-[#0f172a]"
-              >
+              <label htmlFor="login-password" className="text-[13px] font-semibold text-[#0f172a]">
                 Password
               </label>
 
@@ -549,11 +532,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                 onClick={() => setShowLoginPassword((prev) => !prev)}
                 className="flex items-center gap-1 text-xs font-semibold text-[#0f766e] hover:text-[#115e59]"
               >
-                {showLoginPassword ? (
-                  <EyeOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
+                {showLoginPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 {showLoginPassword ? 'Hide' : 'Show'}
               </button>
             </div>
@@ -568,11 +547,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                 clearError('loginPassword');
               }}
               placeholder="Enter your password"
-              className={`${inputBase} ${
-                errors.loginPassword
-                  ? 'border-[#b91c1c] bg-[#fef2f2]'
-                  : 'border-[#cbd5e1]'
-              }`}
+              className={`${inputBase} ${errors.loginPassword ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'}`}
             />
 
             {errors.loginPassword && (
@@ -593,10 +568,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
               Keep me signed in
             </label>
 
-            <a
-              href="#verification"
-              className="text-[13px] font-semibold text-[#0f766e] hover:text-[#115e59] hover:underline"
-            >
+            <a href="#verification" className="text-[13px] font-semibold text-[#0f766e] hover:underline">
               Verification help
             </a>
           </div>
@@ -614,7 +586,6 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
           </button>
         </form>
       ) : (
-        /* REGISTRATION FORM */
         <form
           key="register-form"
           className="panel-reveal space-y-3.5"
@@ -622,10 +593,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
           noValidate
         >
           <div>
-            <label
-              htmlFor="reg-fullname"
-              className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
-            >
+            <label htmlFor="reg-fullname" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
               Full Name
             </label>
 
@@ -639,29 +607,17 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                 clearError('fullName');
               }}
               placeholder={role === 'doctor' ? 'Dr. Sarah Ahmed' : 'David Miller'}
-              className={`${inputBase} ${
-                errors.fullName
-                  ? 'border-[#b91c1c] bg-[#fef2f2]'
-                  : 'border-[#cbd5e1]'
-              }`}
+              className={`${inputBase} ${errors.fullName ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'}`}
             />
 
-            {errors.fullName && (
-              <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
-                {errors.fullName}
-              </p>
-            )}
+            {errors.fullName && <p role="alert" className="mt-1 text-xs text-red-600">{errors.fullName}</p>}
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label
-                htmlFor="reg-email"
-                className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
-              >
+              <label htmlFor="reg-email" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
                 Email Address
               </label>
-
               <input
                 id="reg-email"
                 type="email"
@@ -672,28 +628,15 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                   clearError('email');
                 }}
                 placeholder="name@hospital.org"
-                className={`${inputBase} ${
-                  errors.email
-                    ? 'border-[#b91c1c] bg-[#fef2f2]'
-                    : 'border-[#cbd5e1]'
-                }`}
+                className={`${inputBase} ${errors.email ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'}`}
               />
-
-              {errors.email && (
-                <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
-                  {errors.email}
-                </p>
-              )}
+              {errors.email && <p role="alert" className="mt-1 text-xs text-red-600">{errors.email}</p>}
             </div>
 
             <div>
-              <label
-                htmlFor="reg-phone"
-                className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
-              >
+              <label htmlFor="reg-phone" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
                 Phone Number
               </label>
-
               <input
                 id="reg-phone"
                 type="tel"
@@ -704,32 +647,17 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                   clearError('phone');
                 }}
                 placeholder="+977 98XXXXXXXX"
-                className={`${inputBase} ${
-                  errors.phone
-                    ? 'border-[#b91c1c] bg-[#fef2f2]'
-                    : 'border-[#cbd5e1]'
-                }`}
+                className={`${inputBase} ${errors.phone ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'}`}
               />
-
-              {errors.phone && (
-                <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
-                  {errors.phone}
-                </p>
-              )}
+              {errors.phone && <p role="alert" className="mt-1 text-xs text-red-600">{errors.phone}</p>}
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label
-                htmlFor="reg-license"
-                className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
-              >
-                {role === 'doctor'
-                  ? 'Medical License Number'
-                  : 'Staff / Paramedic ID'}
+              <label htmlFor="reg-license" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
+                {role === 'doctor' ? 'Medical License Number' : 'Staff / Paramedic ID'}
               </label>
-
               <input
                 id="reg-license"
                 type="text"
@@ -739,29 +667,16 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                   clearError('licenseNumber');
                 }}
                 placeholder={role === 'doctor' ? 'MC-408921' : 'ID-20419'}
-                className={`${inputBase} ${
-                  errors.licenseNumber
-                    ? 'border-[#b91c1c] bg-[#fef2f2]'
-                    : 'border-[#cbd5e1]'
-                }`}
+                className={`${inputBase} ${errors.licenseNumber ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'}`}
               />
-
-              {errors.licenseNumber && (
-                <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
-                  {errors.licenseNumber}
-                </p>
-              )}
+              {errors.licenseNumber && <p role="alert" className="mt-1 text-xs text-red-600">{errors.licenseNumber}</p>}
             </div>
 
             {role === 'doctor' ? (
               <div>
-                <label
-                  htmlFor="reg-spec"
-                  className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
-                >
+                <label htmlFor="reg-spec" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
                   Specialization
                 </label>
-
                 <select
                   id="reg-spec"
                   value={specialization}
@@ -769,35 +684,18 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                     setSpecialization(e.target.value);
                     clearError('specialization');
                   }}
-                  className={`${inputBase} ${
-                    errors.specialization
-                      ? 'border-[#b91c1c] bg-[#fef2f2]'
-                      : 'border-[#cbd5e1]'
-                  }`}
+                  className={`${inputBase} ${errors.specialization ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'}`}
                 >
                   <option value="">Select specialization</option>
-                  {DOCTOR_SPECIALIZATIONS.map((spec) => (
-                    <option key={spec} value={spec}>
-                      {spec}
-                    </option>
-                  ))}
+                  {DOCTOR_SPECIALIZATIONS.map((spec) => <option key={spec} value={spec}>{spec}</option>)}
                 </select>
-
-                {errors.specialization && (
-                  <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
-                    {errors.specialization}
-                  </p>
-                )}
+                {errors.specialization && <p role="alert" className="mt-1 text-xs text-red-600">{errors.specialization}</p>}
               </div>
             ) : (
               <div>
-                <label
-                  htmlFor="reg-dept"
-                  className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
-                >
+                <label htmlFor="reg-dept" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
                   Department / Role
                 </label>
-
                 <select
                   id="reg-dept"
                   value={department}
@@ -805,37 +703,20 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                     setDepartment(e.target.value);
                     clearError('department');
                   }}
-                  className={`${inputBase} ${
-                    errors.department
-                      ? 'border-[#b91c1c] bg-[#fef2f2]'
-                      : 'border-[#cbd5e1]'
-                  }`}
+                  className={`${inputBase} ${errors.department ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'}`}
                 >
                   <option value="">Select role</option>
-                  {STAFF_DEPARTMENTS.map((dept) => (
-                    <option key={dept} value={dept}>
-                      {dept}
-                    </option>
-                  ))}
+                  {STAFF_DEPARTMENTS.map((dept) => <option key={dept} value={dept}>{dept}</option>)}
                 </select>
-
-                {errors.department && (
-                  <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
-                    {errors.department}
-                  </p>
-                )}
+                {errors.department && <p role="alert" className="mt-1 text-xs text-red-600">{errors.department}</p>}
               </div>
             )}
           </div>
 
           <div>
-            <label
-              htmlFor="reg-facility"
-              className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
-            >
+            <label htmlFor="reg-facility" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
               Primary Hospital / Clinic Name
             </label>
-
             <input
               id="reg-facility"
               type="text"
@@ -845,39 +726,21 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                 clearError('facilityName');
               }}
               placeholder="City General Hospital"
-              className={`${inputBase} ${
-                errors.facilityName
-                  ? 'border-[#b91c1c] bg-[#fef2f2]'
-                  : 'border-[#cbd5e1]'
-              }`}
+              className={`${inputBase} ${errors.facilityName ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'}`}
             />
-
-            {errors.facilityName && (
-              <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
-                {errors.facilityName}
-              </p>
-            )}
+            {errors.facilityName && <p role="alert" className="mt-1 text-xs text-red-600">{errors.facilityName}</p>}
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <label
-                  htmlFor="reg-password"
-                  className="text-[13px] font-semibold text-[#0f172a]"
-                >
+                <label htmlFor="reg-password" className="text-[13px] font-semibold text-[#0f172a]">
                   Password
                 </label>
-
-                <button
-                  type="button"
-                  onClick={() => setShowRegPassword((prev) => !prev)}
-                  className="text-xs font-semibold text-[#0f766e] hover:text-[#115e59]"
-                >
+                <button type="button" onClick={() => setShowRegPassword((prev) => !prev)} className="text-xs font-semibold text-[#0f766e]">
                   {showRegPassword ? 'Hide' : 'Show'}
                 </button>
               </div>
-
               <input
                 id="reg-password"
                 type={showRegPassword ? 'text' : 'password'}
@@ -888,28 +751,15 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                   clearError('regPassword');
                 }}
                 placeholder="At least 8 characters"
-                className={`${inputBase} ${
-                  errors.regPassword
-                    ? 'border-[#b91c1c] bg-[#fef2f2]'
-                    : 'border-[#cbd5e1]'
-                }`}
+                className={`${inputBase} ${errors.regPassword ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'}`}
               />
-
-              {errors.regPassword && (
-                <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
-                  {errors.regPassword}
-                </p>
-              )}
+              {errors.regPassword && <p role="alert" className="mt-1 text-xs text-red-600">{errors.regPassword}</p>}
             </div>
 
             <div>
-              <label
-                htmlFor="reg-confirm"
-                className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
-              >
+              <label htmlFor="reg-confirm" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
                 Confirm Password
               </label>
-
               <input
                 id="reg-confirm"
                 type={showRegPassword ? 'text' : 'password'}
@@ -920,18 +770,9 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                   clearError('confirmPassword');
                 }}
                 placeholder="Re-enter password"
-                className={`${inputBase} ${
-                  errors.confirmPassword
-                    ? 'border-[#b91c1c] bg-[#fef2f2]'
-                    : 'border-[#cbd5e1]'
-                }`}
+                className={`${inputBase} ${errors.confirmPassword ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'}`}
               />
-
-              {errors.confirmPassword && (
-                <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
-                  {errors.confirmPassword}
-                </p>
-              )}
+              {errors.confirmPassword && <p role="alert" className="mt-1 text-xs text-red-600">{errors.confirmPassword}</p>}
             </div>
           </div>
 
@@ -940,12 +781,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
             previewUrl={licensePreviewUrl}
             error={errors.licenseFile}
             onFileChange={handleLicenseFileChange}
-            onError={(msg) =>
-              setErrors((prev) => ({
-                ...prev,
-                licenseFile: msg,
-              }))
-            }
+            onError={(msg) => setErrors((prev) => ({ ...prev, licenseFile: msg }))}
           />
 
           <div className="pt-1">
@@ -959,18 +795,11 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                 }}
                 className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#0f766e]"
               />
-
               <span>
-                I confirm this original license belongs to me and is valid
-                for public-aid verification.
+                I confirm this original license belongs to me and is valid for public-aid verification.
               </span>
             </label>
-
-            {errors.declaration && (
-              <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
-                {errors.declaration}
-              </p>
-            )}
+            {errors.declaration && <p role="alert" className="mt-1 text-xs text-red-600">{errors.declaration}</p>}
           </div>
 
           <button
@@ -993,9 +822,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
           : 'Already have a verified account?'}{' '}
         <button
           type="button"
-          onClick={() =>
-            handleModeSwitch(mode === 'login' ? 'register' : 'login')
-          }
+          onClick={() => handleModeSwitch(mode === 'login' ? 'register' : 'login')}
           className="font-semibold text-[#0f766e] hover:text-[#115e59] hover:underline"
         >
           {mode === 'login' ? 'Create a verified account' : 'Sign in here'}

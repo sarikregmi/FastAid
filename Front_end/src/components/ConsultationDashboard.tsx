@@ -1,0 +1,295 @@
+
+import React, { useEffect, useState } from 'react';
+import { Phone, Video, PhoneOff, LogOut, Clock } from 'lucide-react';
+
+const API = 'http://127.0.0.1:5001/api';
+
+interface CallRecord {
+  id: number;
+  patient_name: string | null;
+  room_id: string;
+  call_type: string;
+  status: string;
+  created_at: string | null;
+}
+
+interface ActiveCall {
+  id: number;
+  room_url: string;
+  room_id: string;
+  call_type: 'audio' | 'video';
+}
+
+interface Props {
+  onLogout: () => void;
+}
+
+export default function ConsultationDashboard({ onLogout }: Props) {
+  const [patientName, setPatientName] = useState('');
+  const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
+  const [history, setHistory] = useState<CallRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const token =
+    localStorage.getItem('fastaid_token') ||
+    sessionStorage.getItem('fastaid_token');
+
+  const userData =
+    localStorage.getItem('fastaid_user') ||
+    sessionStorage.getItem('fastaid_user');
+
+  const user = userData ? JSON.parse(userData) : null;
+
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
+
+  const loadHistory = async () => {
+    try {
+      const response = await fetch(`${API}/calls/history`, {
+        headers,
+      });
+
+      if (!response.ok) throw new Error('Could not load call history.');
+
+      const data = await response.json();
+      setHistory(data);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  useEffect(() => {
+    loadHistory();
+  }, []);
+
+  const startCall = async (type: 'audio' | 'video') => {
+    setError('');
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API}/calls/create`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          call_type: type,
+          patient_name: patientName.trim() || 'Patient',
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Unable to start call.');
+      }
+
+      setActiveCall({
+        id: data.call_id,
+        room_url: data.room_url,
+        room_id: data.room_id,
+        call_type: type,
+      });
+
+      await loadHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Call failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const endCall = async () => {
+    if (!activeCall) return;
+
+    try {
+      await fetch(`${API}/calls/${activeCall.id}/end`, {
+        method: 'POST',
+        headers,
+      });
+    } catch (err) {
+      console.error(err);
+    }
+
+    setActiveCall(null);
+    await loadHistory();
+  };
+
+  const logout = () => {
+    localStorage.removeItem('fastaid_token');
+    localStorage.removeItem('fastaid_user');
+    sessionStorage.removeItem('fastaid_token');
+    sessionStorage.removeItem('fastaid_user');
+    onLogout();
+  };
+
+  if (activeCall) {
+    const meetingUrl =
+      activeCall.room_url +
+      (activeCall.call_type === 'audio'
+        ? '#config.startWithVideoMuted=true&config.startAudioOnly=true'
+        : '');
+
+    return (
+      <div className="min-h-screen bg-[#f6f7f8] p-4 sm:p-8">
+        <div className="mx-auto max-w-6xl">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-xl font-bold text-[#111827]">
+                {activeCall.call_type === 'audio' ? 'Audio consultation' : 'Video consultation'}
+              </h1>
+              <p className="text-sm text-[#64748b]">
+                Room: {activeCall.room_id}
+              </p>
+            </div>
+
+            <button
+              onClick={endCall}
+              className="flex items-center gap-2 rounded-md bg-red-600 px-5 py-3 text-sm font-semibold text-white hover:bg-red-700"
+            >
+              <PhoneOff size={17} />
+              End consultation
+            </button>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-[#e2e8f0] bg-black">
+            <iframe
+              title="FastAid consultation"
+              src={meetingUrl}
+              allow="camera; microphone; fullscreen; display-capture; autoplay"
+              className="h-[75vh] min-h-[450px] w-full"
+            />
+          </div>
+
+          <p className="mt-3 text-center text-xs text-[#64748b]">
+            Use the meeting controls to manage your microphone and camera.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f6f7f8] text-[#111827]">
+      <header className="border-b border-[#e4e7ec] bg-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+          <div>
+            <h1 className="text-xl font-bold">FastAid</h1>
+            <p className="text-sm text-[#64748b]">Clinical consultation portal</p>
+          </div>
+
+          <button
+            onClick={logout}
+            className="flex items-center gap-2 rounded-md border border-[#d0d5dd] px-4 py-2 text-sm hover:bg-gray-50"
+          >
+            <LogOut size={16} />
+            Sign out
+          </button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-6 py-10">
+        <div className="mb-8">
+          <h2 className="text-2xl font-bold">
+            Welcome, {user?.full_name || 'Doctor'}
+          </h2>
+          <p className="mt-1 text-sm text-[#64748b]">
+            Start an audio or video consultation.
+          </p>
+        </div>
+
+        <section className="rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
+          <h3 className="text-lg font-semibold">Start a consultation</h3>
+
+          <label className="mt-5 block text-sm font-medium">
+            Patient name
+          </label>
+
+          <input
+            value={patientName}
+            onChange={(e) => setPatientName(e.target.value)}
+            placeholder="Enter patient name"
+            className="mt-2 min-h-12 w-full rounded-md border border-[#cbd5e1] px-4 outline-none focus:border-[#0f766e] sm:max-w-md"
+          />
+
+          {error && (
+            <p className="mt-3 text-sm text-red-600">{error}</p>
+          )}
+
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button
+              onClick={() => startCall('audio')}
+              disabled={loading}
+              className="flex items-center gap-2 rounded-md bg-[#0f766e] px-6 py-3 font-semibold text-white hover:bg-[#115e59] disabled:opacity-50"
+            >
+              <Phone size={18} />
+              {loading ? 'Starting...' : 'Start Audio Call'}
+            </button>
+
+            <button
+              onClick={() => startCall('video')}
+              disabled={loading}
+              className="flex items-center gap-2 rounded-md bg-[#111827] px-6 py-3 font-semibold text-white hover:bg-black disabled:opacity-50"
+            >
+              <Video size={18} />
+              {loading ? 'Starting...' : 'Start Video Call'}
+            </button>
+          </div>
+        </section>
+
+        <section className="mt-8 rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
+          <div className="mb-5 flex items-center justify-between">
+            <h3 className="text-lg font-semibold">Consultation history</h3>
+            <button
+              onClick={loadHistory}
+              className="text-sm font-medium text-[#0f766e] hover:underline"
+            >
+              Refresh
+            </button>
+          </div>
+
+          {history.length === 0 ? (
+            <p className="text-sm text-[#64748b]">
+              No consultations yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-[#e2e8f0]">
+              {history.map((call) => (
+                <div
+                  key={call.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-4"
+                >
+                  <div>
+                    <p className="font-semibold">
+                      {call.patient_name || 'Patient'}
+                    </p>
+                    <p className="mt-1 flex items-center gap-2 text-xs text-[#64748b]">
+                      <Clock size={13} />
+                      {call.created_at
+                        ? new Date(call.created_at).toLocaleString()
+                        : 'Date unavailable'}
+                    </p>
+                  </div>
+
+                  <div className="text-right">
+                    <p className="text-sm font-medium capitalize">
+                      {call.call_type} call
+                    </p>
+                    <span className={`text-xs font-semibold ${
+                      call.status === 'COMPLETED'
+                        ? 'text-green-700'
+                        : 'text-amber-700'
+                    }`}>
+                      {call.status}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}
