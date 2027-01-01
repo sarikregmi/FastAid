@@ -1,3 +1,4 @@
+
 import { Check, Eye, EyeOff } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { LicenseCapture } from './LicenseCapture';
@@ -18,6 +19,8 @@ interface ConfirmationState {
   licenseName?: string;
   licensePreview?: string | null;
 }
+
+const API_URL = 'http://127.0.0.1:5001/api/auth';
 
 const DOCTOR_SPECIALIZATIONS = [
   'Emergency Medicine',
@@ -41,7 +44,8 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [confirmation, setConfirmation] = useState<ConfirmationState | null>(null);
+  const [confirmation, setConfirmation] =
+    useState<ConfirmationState | null>(null);
 
   // Login fields
   const [loginIdentifier, setLoginIdentifier] = useState('');
@@ -60,9 +64,9 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [declaration, setDeclaration] = useState(false);
   const [licenseFile, setLicenseFile] = useState<File | null>(null);
-  const [licensePreviewUrl, setLicensePreviewUrl] = useState<string | null>(null);
+  const [licensePreviewUrl, setLicensePreviewUrl] =
+    useState<string | null>(null);
 
-  // Inline errors
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -74,13 +78,12 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
   }, [licensePreviewUrl]);
 
   const clearError = (key: string) => {
-    if (errors[key]) {
-      setErrors((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
-    }
+    setErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
   };
 
   const handleModeSwitch = (nextMode: AuthMode) => {
@@ -94,26 +97,34 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
     setErrors({});
   };
 
-  const handleLicenseFileChange = (nextFile: File | null, nextUrl: string | null) => {
+  const handleLicenseFileChange = (
+    nextFile: File | null,
+    nextUrl: string | null
+  ) => {
     if (licensePreviewUrl) {
       URL.revokeObjectURL(licensePreviewUrl);
     }
+
     setLicenseFile(nextFile);
     setLicensePreviewUrl(nextUrl);
+
     if (nextFile) {
       clearError('licenseFile');
     }
   };
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  // LOGIN: Connect to Flask backend
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
     const nextErrors: Record<string, string> = {};
 
     if (!loginIdentifier.trim()) {
-      nextErrors.loginIdentifier = 'Enter your registered email address or phone number.';
+      nextErrors.loginIdentifier = 'Enter your registered email address.';
     }
-    if (!loginPassword || loginPassword.length < 6) {
-      nextErrors.loginPassword = 'Enter your password (minimum 6 characters).';
+
+    if (!loginPassword) {
+      nextErrors.loginPassword = 'Enter your password.';
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -124,23 +135,62 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
     setErrors({});
     setSubmitting(true);
 
-    window.setTimeout(() => {
-      setSubmitting(false);
+    try {
+      const response = await fetch(`${API_URL}/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: loginIdentifier.trim(),
+          password: loginPassword,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.message ||
+            data.error ||
+            'Login failed. Check your credentials.'
+        );
+      }
+
+      if (rememberMe) {
+        localStorage.setItem('fastaid_token', data.access_token);
+        localStorage.setItem('fastaid_user', JSON.stringify(data.user));
+      } else {
+        sessionStorage.setItem('fastaid_token', data.access_token);
+        sessionStorage.setItem('fastaid_user', JSON.stringify(data.user));
+      }
+
       setConfirmation({
         kicker: 'Signed In',
         title: 'Access granted',
-        message: 'Welcome back. Your responder credentials have been verified.',
+        message: `Welcome to FastAid, ${data.user.full_name}.`,
         rows: [
-          ['Role', role === 'doctor' ? 'Doctor' : 'Staff'],
-          ['Account', loginIdentifier.trim()],
-          ['Keep Signed In', rememberMe ? 'Yes' : 'No'],
+          ['Role', data.user.role],
+          ['Account', data.user.email],
+          ['Status', data.user.verification_status],
         ],
       });
-    }, 450);
+    } catch (error) {
+      setErrors({
+        loginIdentifier:
+          error instanceof Error
+            ? error.message
+            : 'Unable to connect to FastAid server.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleRegisterSubmit = (e: React.FormEvent) => {
+  // REGISTRATION: Connect to Flask backend
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
     const nextErrors: Record<string, string> = {};
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     const digitsOnly = phone.replace(/\D/g, '');
@@ -148,38 +198,50 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
     if (fullName.trim().length < 3) {
       nextErrors.fullName = 'Please enter your full legal name.';
     }
+
     if (!emailPattern.test(email.trim())) {
       nextErrors.email = 'Please enter a valid email address.';
     }
+
     if (digitsOnly.length < 8) {
       nextErrors.phone = 'Please enter a valid phone number.';
     }
+
     if (!licenseNumber.trim()) {
       nextErrors.licenseNumber =
         role === 'doctor'
           ? 'Enter your medical license number.'
           : 'Enter your staff or paramedic ID number.';
     }
+
     if (role === 'doctor' && !specialization) {
       nextErrors.specialization = 'Select your medical specialization.';
     }
+
     if (role === 'staff' && !department) {
       nextErrors.department = 'Select your department or staff role.';
     }
+
     if (!facilityName.trim()) {
       nextErrors.facilityName = 'Enter your hospital or clinic name.';
     }
+
     if (regPassword.length < 8) {
       nextErrors.regPassword = 'Password must be at least 8 characters long.';
     }
+
     if (regPassword !== confirmPassword) {
       nextErrors.confirmPassword = 'Passwords do not match.';
     }
+
     if (!licenseFile) {
-      nextErrors.licenseFile = 'Please upload or capture a photo of your original license.';
+      nextErrors.licenseFile =
+        'Please upload or capture your original license.';
     }
+
     if (!declaration) {
-      nextErrors.declaration = 'Confirm that the submitted license belongs to you.';
+      nextErrors.declaration =
+        'Confirm that the submitted license belongs to you.';
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -189,17 +251,47 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
 
     setErrors({});
     setSubmitting(true);
-    const referenceId = `FA-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    window.setTimeout(() => {
-      setSubmitting(false);
+    try {
+      const formData = new FormData();
+
+      formData.append('full_name', fullName.trim());
+      formData.append('email', email.trim());
+      formData.append('phone', phone.trim());
+      formData.append(
+        'role',
+        role === 'doctor' ? 'doctor' : 'hospital_staff'
+      );
+      formData.append('password', regPassword);
+      formData.append('confirm_password', confirmPassword);
+      formData.append('license_number', licenseNumber.trim());
+      formData.append(
+        'specialization',
+        role === 'doctor' ? specialization : department
+      );
+      formData.append('hospital_name', facilityName.trim());
+      formData.append('license_document', licenseFile);
+
+      const response = await fetch(`${API_URL}/register`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || data.error || 'Registration failed.'
+        );
+      }
+
       setConfirmation({
-        kicker: 'Application Submitted · Pending Review',
-        title: 'Verification in progress',
+        kicker: 'Registration Submitted',
+        title: 'Application received',
         message:
-          'Thank you for registering with FastAid. Your credentials and original license are queued for review. Keep your reference ID below.',
+          data.message ||
+          'Your registration has been submitted successfully.',
         rows: [
-          ['Reference ID', referenceId],
           ['Role', role === 'doctor' ? 'Doctor' : 'Staff'],
           ['Applicant', fullName.trim()],
           ['Email', email.trim()],
@@ -209,11 +301,21 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
             role === 'doctor' ? specialization : department,
           ],
           ['Facility', facilityName.trim()],
+          ['Status', 'Pending review'],
         ],
-        licenseName: licenseFile?.name,
+        licenseName: licenseFile.name,
         licensePreview: licensePreviewUrl,
       });
-    }, 550);
+    } catch (error) {
+      setErrors({
+        email:
+          error instanceof Error
+            ? error.message
+            : 'Unable to connect to FastAid server.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const resetToSignIn = () => {
@@ -230,6 +332,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
   const inputBase =
     'min-h-[44px] w-full rounded-md border bg-white px-3 py-2 text-[15px] text-[#0f172a] placeholder:text-[#94a3b8] transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[#0f766e]';
 
+  // CONFIRMATION SCREEN
   if (confirmation) {
     return (
       <div
@@ -239,11 +342,18 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
         <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-[#f0fdfa] text-[#0f766e]">
           <Check className="h-5 w-5" />
         </div>
-        <p className="text-[13px] font-semibold text-[#0f766e]">{confirmation.kicker}</p>
+
+        <p className="text-[13px] font-semibold text-[#0f766e]">
+          {confirmation.kicker}
+        </p>
+
         <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#0f172a]">
           {confirmation.title}
         </h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-[#475569]">{confirmation.message}</p>
+
+        <p className="mt-1.5 text-sm leading-relaxed text-[#475569]">
+          {confirmation.message}
+        </p>
 
         <dl className="my-5 border-t border-[#e2e8f0]">
           {confirmation.rows.map(([label, value]) => (
@@ -252,7 +362,9 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
               className="flex items-start justify-between gap-4 border-b border-[#e2e8f0] py-2.5 text-sm"
             >
               <dt className="text-[#64748b]">{label}</dt>
-              <dd className="text-right font-semibold text-[#0f172a] tabular-nums">{value}</dd>
+              <dd className="text-right font-semibold text-[#0f172a] tabular-nums">
+                {value}
+              </dd>
             </div>
           ))}
         </dl>
@@ -262,8 +374,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
             {confirmation.licensePreview ? (
               <img
                 src={confirmation.licensePreview}
-                alt="Submitted original license preview"
-                referrerPolicy="no-referrer"
+                alt="Submitted license preview"
                 className="h-10 w-13 shrink-0 rounded object-cover"
               />
             ) : (
@@ -271,6 +382,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                 PDF
               </span>
             )}
+
             <span className="truncate text-xs font-medium text-[#475569]">
               {confirmation.licenseName}
             </span>
@@ -295,8 +407,11 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
     >
       <div className="mb-5">
         <h1 className="text-[26px] leading-tight font-bold tracking-tight text-[#0f172a]">
-          {mode === 'login' ? 'Responder Sign In' : 'Create Responder Account'}
+          {mode === 'login'
+            ? 'Responder Sign In'
+            : 'Create Responder Account'}
         </h1>
+
         <p className="mt-1.5 text-[15px] leading-snug text-[#475569]">
           {mode === 'login'
             ? 'Access FastAid emergency coordination as a verified doctor or medical staff member.'
@@ -304,7 +419,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
         </p>
       </div>
 
-      {/* Mode Switch: Sign In | Register */}
+      {/* Login / Register switch */}
       <div
         className="mb-5 grid grid-cols-2 gap-1 rounded-[10px] bg-[#f1f5f9] p-1"
         role="tablist"
@@ -323,6 +438,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
         >
           Sign In
         </button>
+
         <button
           type="button"
           role="tab"
@@ -338,10 +454,17 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
         </button>
       </div>
 
-      {/* Role Switch: Doctor | Staff */}
+      {/* Doctor / Staff switch */}
       <div className="mb-4">
-        <span className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">Account Role</span>
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Account role">
+        <span className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
+          Account Role
+        </span>
+
+        <div
+          className="grid grid-cols-2 gap-2"
+          role="radiogroup"
+          aria-label="Account role"
+        >
           <button
             type="button"
             role="radio"
@@ -355,6 +478,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
           >
             Doctor
           </button>
+
           <button
             type="button"
             role="radio"
@@ -371,30 +495,39 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
         </div>
       </div>
 
+      {/* LOGIN FORM */}
       {mode === 'login' ? (
-        <form key="login-form" className="panel-reveal space-y-4" onSubmit={handleLoginSubmit} noValidate>
+        <form
+          key="login-form"
+          className="panel-reveal space-y-4"
+          onSubmit={handleLoginSubmit}
+          noValidate
+        >
           <div>
-            <label htmlFor="login-identifier" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
-              Email Address or Phone Number
+            <label
+              htmlFor="login-identifier"
+              className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
+            >
+              Email Address
             </label>
+
             <input
               id="login-identifier"
-              type="text"
+              type="email"
               autoComplete="username"
               value={loginIdentifier}
               onChange={(e) => {
                 setLoginIdentifier(e.target.value);
                 clearError('loginIdentifier');
               }}
-              placeholder={
-                role === 'doctor'
-                  ? 'doctor@hospital.org or phone number'
-                  : 'staff@hospital.org or phone number'
-              }
+              placeholder="doctor@hospital.org"
               className={`${inputBase} ${
-                errors.loginIdentifier ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'
+                errors.loginIdentifier
+                  ? 'border-[#b91c1c] bg-[#fef2f2]'
+                  : 'border-[#cbd5e1]'
               }`}
             />
+
             {errors.loginIdentifier && (
               <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
                 {errors.loginIdentifier}
@@ -404,18 +537,27 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <label htmlFor="login-password" className="text-[13px] font-semibold text-[#0f172a]">
+              <label
+                htmlFor="login-password"
+                className="text-[13px] font-semibold text-[#0f172a]"
+              >
                 Password
               </label>
+
               <button
                 type="button"
                 onClick={() => setShowLoginPassword((prev) => !prev)}
                 className="flex items-center gap-1 text-xs font-semibold text-[#0f766e] hover:text-[#115e59]"
               >
-                {showLoginPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {showLoginPassword ? (
+                  <EyeOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Eye className="h-3.5 w-3.5" />
+                )}
                 {showLoginPassword ? 'Hide' : 'Show'}
               </button>
             </div>
+
             <input
               id="login-password"
               type={showLoginPassword ? 'text' : 'password'}
@@ -427,9 +569,12 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
               }}
               placeholder="Enter your password"
               className={`${inputBase} ${
-                errors.loginPassword ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'
+                errors.loginPassword
+                  ? 'border-[#b91c1c] bg-[#fef2f2]'
+                  : 'border-[#cbd5e1]'
               }`}
             />
+
             {errors.loginPassword && (
               <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
                 {errors.loginPassword}
@@ -447,6 +592,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
               />
               Keep me signed in
             </label>
+
             <a
               href="#verification"
               className="text-[13px] font-semibold text-[#0f766e] hover:text-[#115e59] hover:underline"
@@ -463,16 +609,26 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
             {submitting
               ? 'Checking credentials...'
               : role === 'doctor'
-              ? 'Sign In as Doctor'
-              : 'Sign In as Staff'}
+                ? 'Sign In as Doctor'
+                : 'Sign In as Staff'}
           </button>
         </form>
       ) : (
-        <form key="register-form" className="panel-reveal space-y-3.5" onSubmit={handleRegisterSubmit} noValidate>
+        /* REGISTRATION FORM */
+        <form
+          key="register-form"
+          className="panel-reveal space-y-3.5"
+          onSubmit={handleRegisterSubmit}
+          noValidate
+        >
           <div>
-            <label htmlFor="reg-fullname" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
+            <label
+              htmlFor="reg-fullname"
+              className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
+            >
               Full Name
             </label>
+
             <input
               id="reg-fullname"
               type="text"
@@ -484,9 +640,12 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
               }}
               placeholder={role === 'doctor' ? 'Dr. Sarah Ahmed' : 'David Miller'}
               className={`${inputBase} ${
-                errors.fullName ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'
+                errors.fullName
+                  ? 'border-[#b91c1c] bg-[#fef2f2]'
+                  : 'border-[#cbd5e1]'
               }`}
             />
+
             {errors.fullName && (
               <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
                 {errors.fullName}
@@ -496,9 +655,13 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="reg-email" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
+              <label
+                htmlFor="reg-email"
+                className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
+              >
                 Email Address
               </label>
+
               <input
                 id="reg-email"
                 type="email"
@@ -510,9 +673,12 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                 }}
                 placeholder="name@hospital.org"
                 className={`${inputBase} ${
-                  errors.email ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'
+                  errors.email
+                    ? 'border-[#b91c1c] bg-[#fef2f2]'
+                    : 'border-[#cbd5e1]'
                 }`}
               />
+
               {errors.email && (
                 <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
                   {errors.email}
@@ -521,9 +687,13 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
             </div>
 
             <div>
-              <label htmlFor="reg-phone" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
+              <label
+                htmlFor="reg-phone"
+                className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
+              >
                 Phone Number
               </label>
+
               <input
                 id="reg-phone"
                 type="tel"
@@ -533,11 +703,14 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                   setPhone(e.target.value);
                   clearError('phone');
                 }}
-                placeholder="+1 234 567 8900"
+                placeholder="+977 98XXXXXXXX"
                 className={`${inputBase} ${
-                  errors.phone ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'
+                  errors.phone
+                    ? 'border-[#b91c1c] bg-[#fef2f2]'
+                    : 'border-[#cbd5e1]'
                 }`}
               />
+
               {errors.phone && (
                 <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
                   {errors.phone}
@@ -548,9 +721,15 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="reg-license" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
-                {role === 'doctor' ? 'Medical License Number' : 'Staff / Paramedic ID'}
+              <label
+                htmlFor="reg-license"
+                className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
+              >
+                {role === 'doctor'
+                  ? 'Medical License Number'
+                  : 'Staff / Paramedic ID'}
               </label>
+
               <input
                 id="reg-license"
                 type="text"
@@ -561,9 +740,12 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                 }}
                 placeholder={role === 'doctor' ? 'MC-408921' : 'ID-20419'}
                 className={`${inputBase} ${
-                  errors.licenseNumber ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'
+                  errors.licenseNumber
+                    ? 'border-[#b91c1c] bg-[#fef2f2]'
+                    : 'border-[#cbd5e1]'
                 }`}
               />
+
               {errors.licenseNumber && (
                 <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
                   {errors.licenseNumber}
@@ -573,9 +755,13 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
 
             {role === 'doctor' ? (
               <div>
-                <label htmlFor="reg-spec" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
+                <label
+                  htmlFor="reg-spec"
+                  className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
+                >
                   Specialization
                 </label>
+
                 <select
                   id="reg-spec"
                   value={specialization}
@@ -584,7 +770,9 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                     clearError('specialization');
                   }}
                   className={`${inputBase} ${
-                    errors.specialization ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'
+                    errors.specialization
+                      ? 'border-[#b91c1c] bg-[#fef2f2]'
+                      : 'border-[#cbd5e1]'
                   }`}
                 >
                   <option value="">Select specialization</option>
@@ -594,6 +782,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                     </option>
                   ))}
                 </select>
+
                 {errors.specialization && (
                   <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
                     {errors.specialization}
@@ -602,9 +791,13 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
               </div>
             ) : (
               <div>
-                <label htmlFor="reg-dept" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
+                <label
+                  htmlFor="reg-dept"
+                  className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
+                >
                   Department / Role
                 </label>
+
                 <select
                   id="reg-dept"
                   value={department}
@@ -613,7 +806,9 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                     clearError('department');
                   }}
                   className={`${inputBase} ${
-                    errors.department ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'
+                    errors.department
+                      ? 'border-[#b91c1c] bg-[#fef2f2]'
+                      : 'border-[#cbd5e1]'
                   }`}
                 >
                   <option value="">Select role</option>
@@ -623,6 +818,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                     </option>
                   ))}
                 </select>
+
                 {errors.department && (
                   <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
                     {errors.department}
@@ -633,9 +829,13 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
           </div>
 
           <div>
-            <label htmlFor="reg-facility" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
+            <label
+              htmlFor="reg-facility"
+              className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
+            >
               Primary Hospital / Clinic Name
             </label>
+
             <input
               id="reg-facility"
               type="text"
@@ -646,9 +846,12 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
               }}
               placeholder="City General Hospital"
               className={`${inputBase} ${
-                errors.facilityName ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'
+                errors.facilityName
+                  ? 'border-[#b91c1c] bg-[#fef2f2]'
+                  : 'border-[#cbd5e1]'
               }`}
             />
+
             {errors.facilityName && (
               <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
                 {errors.facilityName}
@@ -659,9 +862,13 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <label htmlFor="reg-password" className="text-[13px] font-semibold text-[#0f172a]">
+                <label
+                  htmlFor="reg-password"
+                  className="text-[13px] font-semibold text-[#0f172a]"
+                >
                   Password
                 </label>
+
                 <button
                   type="button"
                   onClick={() => setShowRegPassword((prev) => !prev)}
@@ -670,6 +877,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                   {showRegPassword ? 'Hide' : 'Show'}
                 </button>
               </div>
+
               <input
                 id="reg-password"
                 type={showRegPassword ? 'text' : 'password'}
@@ -681,9 +889,12 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                 }}
                 placeholder="At least 8 characters"
                 className={`${inputBase} ${
-                  errors.regPassword ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'
+                  errors.regPassword
+                    ? 'border-[#b91c1c] bg-[#fef2f2]'
+                    : 'border-[#cbd5e1]'
                 }`}
               />
+
               {errors.regPassword && (
                 <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
                   {errors.regPassword}
@@ -692,9 +903,13 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
             </div>
 
             <div>
-              <label htmlFor="reg-confirm" className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]">
+              <label
+                htmlFor="reg-confirm"
+                className="mb-1.5 block text-[13px] font-semibold text-[#0f172a]"
+              >
                 Confirm Password
               </label>
+
               <input
                 id="reg-confirm"
                 type={showRegPassword ? 'text' : 'password'}
@@ -706,9 +921,12 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                 }}
                 placeholder="Re-enter password"
                 className={`${inputBase} ${
-                  errors.confirmPassword ? 'border-[#b91c1c] bg-[#fef2f2]' : 'border-[#cbd5e1]'
+                  errors.confirmPassword
+                    ? 'border-[#b91c1c] bg-[#fef2f2]'
+                    : 'border-[#cbd5e1]'
                 }`}
               />
+
               {errors.confirmPassword && (
                 <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
                   {errors.confirmPassword}
@@ -741,10 +959,13 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
                 }}
                 className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#0f766e]"
               />
+
               <span>
-                I confirm this original license belongs to me and is valid for public-aid verification.
+                I confirm this original license belongs to me and is valid
+                for public-aid verification.
               </span>
             </label>
+
             {errors.declaration && (
               <p role="alert" className="mt-1 text-xs font-medium text-[#b91c1c]">
                 {errors.declaration}
@@ -760,17 +981,21 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
             {submitting
               ? 'Submitting application...'
               : role === 'doctor'
-              ? 'Submit Doctor Registration'
-              : 'Submit Staff Registration'}
+                ? 'Submit Doctor Registration'
+                : 'Submit Staff Registration'}
           </button>
         </form>
       )}
 
       <p className="mt-5 text-center text-sm text-[#475569]">
-        {mode === 'login' ? 'New to FastAid?' : 'Already have a verified account?'}{' '}
+        {mode === 'login'
+          ? 'New to FastAid?'
+          : 'Already have a verified account?'}{' '}
         <button
           type="button"
-          onClick={() => handleModeSwitch(mode === 'login' ? 'register' : 'login')}
+          onClick={() =>
+            handleModeSwitch(mode === 'login' ? 'register' : 'login')
+          }
           className="font-semibold text-[#0f766e] hover:text-[#115e59] hover:underline"
         >
           {mode === 'login' ? 'Create a verified account' : 'Sign in here'}

@@ -1,12 +1,29 @@
-import { ArrowDown, Stethoscope } from 'lucide-react';
+import { ArrowDown, Download, Stethoscope } from 'lucide-react';
 import React, { useState } from 'react';
 import { AuthCard, AuthMode } from './components/AuthCard';
 import { HERO_IMAGE_PATH, VERIFICATION_IMAGE_PATH } from './data/exportBundle';
+import { downloadFastAidZip } from './utils/downloadZip';
 
 export default function App() {
   const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [isZipping, setIsZipping] = useState(false);
+  const [downloadMessage, setDownloadMessage] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [verifyImgFailed, setVerifyImgFailed] = useState(false);
+
+  const handleDownloadZip = async () => {
+    setIsZipping(true);
+    setDownloadMessage(null);
+    try {
+      await downloadFastAidZip();
+      setDownloadMessage('fastaid-auth-portal.zip downloaded.');
+      window.setTimeout(() => setDownloadMessage(null), 4000);
+    } catch {
+      setDownloadMessage('Could not create the ZIP file. Please try again.');
+    } finally {
+      setIsZipping(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#f6f7f8] text-[#111827]">
@@ -38,8 +55,26 @@ export default function App() {
             </a>
           </nav>
 
+          <button
+            type="button"
+            onClick={handleDownloadZip}
+            disabled={isZipping}
+            className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-2 rounded-md border border-[#d0d5dd] bg-[#fcfcfd] px-4 py-2 text-xs font-medium text-[#344054] whitespace-nowrap transition-colors hover:border-[#98a2b3] hover:text-[#111827] disabled:opacity-60"
+          >
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            {isZipping ? 'Zipping...' : 'Download ZIP'}
+          </button>
         </div>
       </header>
+
+      {downloadMessage && (
+        <div
+          role="status"
+          className="border-b border-[#0f766e]/20 bg-[#f0fdfa] px-6 py-2 text-center text-sm font-medium text-[#115e59]"
+        >
+          {downloadMessage}
+        </div>
+      )}
 
       <main>
         {/*
