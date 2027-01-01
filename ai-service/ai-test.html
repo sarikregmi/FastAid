@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FastAid AI voice test</title>
+    <style>
+      body { font: 16px system-ui, sans-serif; margin: 2rem auto; max-width: 46rem; padding: 0 1rem; }
+      button, select, input { font: inherit; margin: 0.3rem 0.5rem 0.3rem 0; }
+      button { padding: 0.45rem 0.8rem; }
+      audio { display: block; margin: 1rem 0; width: min(100%, 32rem); }
+      pre { background: #f2f4f7; overflow-wrap: anywhere; padding: 1rem; white-space: pre-wrap; }
+      .status { margin: 0.4rem 0; }
+    </style>
+  </head>
+  <body>
+    <h1>FastAid AI voice test</h1>
+    <section aria-labelledby="health-heading">
+      <h2 id="health-heading">Model health</h2>
+      <p id="health">Checking...</p>
+    </section>
+
+    <section aria-labelledby="triage-heading">
+      <h2 id="triage-heading">Text triage</h2>
+      <label for="triage-text">Reported symptoms:</label>
+      <textarea id="triage-text" rows="4" style="display:block;width:100%;box-sizing:border-box"></textarea>
+      <button id="triage" type="button">Check triage</button>
+      <p id="triage-status" class="status" role="status"></p>
+      <pre id="triage-result">No triage result yet.</pre>
+    </section>
+
+    <section aria-labelledby="transcription-heading">
+      <h2 id="transcription-heading">Voice to text</h2>
+      <label for="language">Language:</label>
+      <select id="language">
+        <option value="auto">Auto detect</option>
+        <option value="ne">Nepali</option>
+        <option value="en">English</option>
+      </select>
+      <p>
+        <button id="record" type="button">Record</button>
+        <button id="stop" type="button" disabled>Stop</button>
+      </p>
+      <label for="audio-file">Or choose an audio file:</label>
+      <input id="audio-file" type="file" accept="audio/*,.webm,.mp4">
+      <audio id="playback" controls hidden></audio>
+      <p><button id="transcribe" type="button" disabled>Transcribe</button></p>
+      <p id="status" class="status" role="status"></p>
+      <h3>Transcript with timings</h3>
+      <pre id="result">No transcript yet.</pre>
+    </section>
+
+    <section aria-labelledby="note-heading">
+      <h2 id="note-heading">Two-person draft note</h2>
+      <p>Only record after both people agree. Upload the two separate recordings.</p>
+      <p><label for="patient-audio">Patient audio:</label>
+        <input id="patient-audio" type="file" accept="audio/*,.webm,.mp4"></p>
+      <p><label for="doctor-audio">Doctor audio:</label>
+        <input id="doctor-audio" type="file" accept="audio/*,.webm,.mp4"></p>
+      <button id="create-note" type="button">Create draft note</button>
+      <p id="note-status" class="status" role="status"></p>
+      <h3>Separate transcript, patient first</h3>
+      <pre id="note-transcript">No note job yet.</pre>
+      <h3>Draft for doctor review</h3>
+      <pre id="note-draft">No draft yet.</pre>
+    </section>
+
+    <p>Every transcript is for testing only and must be checked by a doctor.</p>
+    <p>AI triage is only an intake aid. A doctor must review every draft note.</p>
+
+    <script>
+      const fileInput = document.querySelector("#audio-file");
+      const playback = document.querySelector("#playback");
+      const recordButton = document.querySelector("#record");
+      const stopButton = document.querySelector("#stop");
+      const transcribeButton = document.querySelector("#transcribe");
+      const statusText = document.querySelector("#status");
+      const result = document.querySelector("#result");
+      const triageButton = document.querySelector("#triage");
+      const triageStatus = document.querySelector("#triage-status");
+      const triageResult = document.querySelector("#triage-result");
+      const patientAudio = document.querySelector("#patient-audio");
+      const doctorAudio = document.querySelector("#doctor-audio");
+      const createNoteButton = document.querySelector("#create-note");
+      const noteStatus = document.querySelector("#note-status");
+      const noteTranscript = document.querySelector("#note-transcript");
+      const noteDraft = document.querySelector("#note-draft");
+      let selectedAudio = null;
+      let recorder = null;
+      let recordingChunks = [];
+      let stream = null;
+      let playbackUrl = null;
+
+      function selectAudio(file) {
+        selectedAudio = file;
+        transcribeButton.disabled = !file;
+        if (playbackUrl) URL.revokeObjectURL(playbackUrl);
+        playbackUrl = URL.createObjectURL(file);
+        playback.src = playbackUrl;
+        playback.hidden = false;
+        result.textContent = "Audio ready. Select Transcribe.";
+      }
+
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files[0]) selectAudio(fileInput.files[0]);
+      });
+
+      recordButton.addEventListener("click", async () => {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          recorder = new MediaRecorder(stream);
+          recordingChunks = [];
+          recorder.addEventListener("dataavailable", (event) => {
+            if (event.data.size) recordingChunks.push(event.data);
+          });
+          recorder.addEventListener("stop", () => {
+            const blob = new Blob(recordingChunks, { type: recorder.mimeType });
+            selectAudio(new File([blob], "recording.webm", { type: blob.type }));
+            stream.getTracks().forEach((track) => track.stop());
+            stream = null;
+            recordButton.disabled = false;
+            stopButton.disabled = true;
+            statusText.textContent = "Recording ready.";
+          }, { once: true });
+          recorder.start();
+          recordButton.disabled = true;
+          stopButton.disabled = false;
+          statusText.textContent = "Recording...";
+        } catch {
+          statusText.textContent = "Microphone access failed. Choose an audio file instead.";
+        }
+      });
+
+      stopButton.addEventListener("click", () => {
+        if (recorder && recorder.state !== "inactive") recorder.stop();
+      });
+
+      transcribeButton.addEventListener("click", async () => {
+        if (!selectedAudio) return;
+        const form = new FormData();
+        form.append("audio", selectedAudio, selectedAudio.name || "recording.webm");
+        form.append("lang", document.querySelector("#language").value);
+        transcribeButton.disabled = true;
+        statusText.textContent = "Transcribing...";
+        const startedAt = performance.now();
+        try {
+          const response = await fetch("/api/transcribe", { method: "POST", body: form });
+          const body = await response.json();
+          const elapsed = Math.round(performance.now() - startedAt);
+          if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
+          result.textContent = JSON.stringify(body, null, 2);
+          statusText.textContent = `Finished in ${elapsed} ms. Check the transcript before use.`;
+        } catch (error) {
+          statusText.textContent = error.message || "Transcription failed.";
+        } finally {
+          transcribeButton.disabled = !selectedAudio;
+        }
+      });
+
+      triageButton.addEventListener("click", async () => {
+        triageButton.disabled = true;
+        triageStatus.textContent = "Checking...";
+        const startedAt = performance.now();
+        try {
+          const response = await fetch("/api/triage", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: document.querySelector("#triage-text").value }),
+          });
+          const body = await response.json();
+          triageResult.textContent = JSON.stringify(body, null, 2);
+          triageStatus.textContent = `${response.ok ? "Finished" : "Error"} in ${Math.round(performance.now() - startedAt)} ms.`;
+        } catch (error) {
+          triageStatus.textContent = error.message || "Triage request failed.";
+        } finally {
+          triageButton.disabled = false;
+        }
+      });
+
+      createNoteButton.addEventListener("click", async () => {
+        const patientFile = patientAudio.files[0];
+        const doctorFile = doctorAudio.files[0];
+        if (!patientFile || !doctorFile) {
+          noteStatus.textContent = "Choose both the patient and doctor audio files.";
+          return;
+        }
+        const form = new FormData();
+        form.append("patient_audio", patientFile, patientFile.name);
+        form.append("doctor_audio", doctorFile, doctorFile.name);
+        form.append("lang", document.querySelector("#language").value);
+        createNoteButton.disabled = true;
+        noteStatus.textContent = "Creating draft...";
+        noteTranscript.textContent = "Waiting for both transcripts...";
+        noteDraft.textContent = "Waiting for doctor-review draft...";
+        const startedAt = performance.now();
+        try {
+          const response = await fetch("/api/note", { method: "POST", body: form });
+          const created = await response.json();
+          if (!response.ok) throw new Error(created.error || `Request failed (${response.status}).`);
+          const deadline = Date.now() + 120000;
+          while (Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            const jobResponse = await fetch(`/api/jobs/${encodeURIComponent(created.job_id)}`);
+            const job = await jobResponse.json();
+            if (!jobResponse.ok) throw new Error(job.error || "Could not read note job.");
+            noteTranscript.textContent = job.merged_transcript || "Transcripts are being prepared...";
+            if (job.status === "completed") {
+              noteDraft.textContent = job.draft_note;
+              noteStatus.textContent = `Finished in ${Math.round(performance.now() - startedAt)} ms. Doctor review is required.`;
+              return;
+            }
+            if (job.status === "failed") throw new Error(job.error || "Note job failed.");
+            noteStatus.textContent = `Note job: ${job.status}`;
+          }
+          throw new Error("Note job timed out.");
+        } catch (error) {
+          noteStatus.textContent = error.message || "Note request failed.";
+        } finally {
+          createNoteButton.disabled = false;
+        }
+      });
+
+      fetch("/api/ai/health")
+        .then(async (response) => {
+          const body = await response.json();
+          if (!response.ok) throw new Error(body.error || "Health request failed.");
+          document.querySelector("#health").textContent = Object.entries(body.components)
+            .map(([name, component]) => `${name}: ${component.status} -- ${component.reason}`)
+            .join("\n");
+        })
+        .catch((error) => {
+          document.querySelector("#health").textContent = error.message || "Health check failed.";
+        });
+    </script>
+  </body>
+</html>
