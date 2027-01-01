@@ -337,8 +337,8 @@ export function OpdBookingView() {
   return (
     <div className="panel-reveal">
       {/* Matte White Intro Band */}
-      <section className="no-print bg-[#f6f7f8] pt-14 pb-12 lg:pt-16 lg:pb-14">
-        <div className="mx-auto max-w-[1200px] px-6 lg:px-8">
+      <section className="no-print bg-[#f6f7f8] pt-10 pb-8 sm:pt-14 sm:pb-12 lg:pt-16 lg:pb-14">
+        <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
           <h1 className="max-w-2xl text-[clamp(2rem,3.6vw,3rem)] leading-[1.1] font-semibold tracking-[-0.03em] text-[#111827]">
             Book an OPD appointment.
           </h1>
@@ -350,16 +350,16 @@ export function OpdBookingView() {
       </section>
 
       {/* Recessed Matte Stone-White Booking Workspace */}
-      <section className="border-t border-[#e4e7ec] bg-[#eef0f3] py-14 lg:py-20">
-        <div className="mx-auto max-w-[1200px] px-6 lg:px-8">
+      <section className="border-t border-[#e4e7ec] bg-[#eef0f3] py-8 sm:py-14 lg:py-20">
+        <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
           {activeBooking ? (
             /* Digital OPD / Emergency Priority Token Slip */
             <div className="mx-auto max-w-[680px]">
               <article
-                className="printable-token-slip rounded-[14px] border border-[#d0d5dd] bg-white p-6 sm:p-8"
+                className="printable-token-slip rounded-[14px] border border-[#d0d5dd] bg-white p-5 sm:p-8"
                 aria-live="polite"
               >
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#e4e7ec] pb-5">
+                <div className="flex flex-col gap-3 border-b border-[#e4e7ec] pb-5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                   <div>
                     <p className="font-display text-base font-bold text-[#111827]">
                       {activeBooking.priority === 'emergency'
@@ -384,7 +384,7 @@ export function OpdBookingView() {
                             : 'Booking Confirmed'}
                     </p>
                   </div>
-                  <div className="text-right">
+                  <div className="text-left sm:shrink-0 sm:text-right">
                     <span className="block text-xs text-[#525866]">Token ID</span>
                     <strong className="font-mono text-lg font-bold text-[#111827] tabular-nums">
                       {activeBooking.tokenId}
@@ -537,7 +537,7 @@ export function OpdBookingView() {
                     : 'Show this token ID at the hospital OPD counter on your scheduled date to complete check-in.'}
                 </p>
 
-                <div className="no-print mt-6 flex flex-wrap gap-2.5">
+                <div className="no-print mt-6 grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap">
                   <button
                     type="button"
                     onClick={() => window.print()}
@@ -584,7 +584,7 @@ export function OpdBookingView() {
                     <p className="text-sm text-[#991b1b]">
                       Are you sure you want to cancel this booking?
                     </p>
-                    <div className="mt-3 flex flex-wrap gap-2.5">
+                    <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
                       <button
                         type="button"
                         onClick={handleConfirmCancel}
@@ -625,7 +625,7 @@ export function OpdBookingView() {
                 )}
 
                 {/* Priority Selector: Standard OPD vs Emergency Priority */}
-                <section className="rounded-[14px] border border-[#d0d5dd] bg-white p-6 sm:p-7">
+                <section className="rounded-[14px] border border-[#d0d5dd] bg-white p-4 sm:p-7">
                   <h2 className="text-lg font-semibold tracking-tight text-[#111827]">
                     1. Booking priority
                   </h2>
@@ -687,7 +687,7 @@ export function OpdBookingView() {
 
                 {/* Step 2: Hospital (Emergency) OR Doctor Finder (Standard OPD) */}
                 {isEmergency ? (
-                  <section className="rounded-[14px] border border-[#d0d5dd] bg-white p-6 sm:p-7">
+                  <section className="rounded-[14px] border border-[#d0d5dd] bg-white p-4 sm:p-7">
                     <h2 className="text-lg font-semibold tracking-tight text-[#111827]">
                       2. Select hospital
                     </h2>
@@ -767,7 +767,7 @@ export function OpdBookingView() {
                     </div>
                   </section>
                 ) : (
-                  <section className="rounded-[14px] border border-[#d0d5dd] bg-white p-6 sm:p-7">
+                  <section className="rounded-[14px] border border-[#d0d5dd] bg-white p-4 sm:p-7">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <h2 className="text-lg font-semibold tracking-tight text-[#111827]">
@@ -892,7 +892,7 @@ export function OpdBookingView() {
                 )}
 
                 {/* Step 3: Date & Patient Details (date hidden for Emergency Priority) */}
-                <section className="rounded-[14px] border border-[#d0d5dd] bg-white p-6 sm:p-7">
+                <section className="rounded-[14px] border border-[#d0d5dd] bg-white p-4 sm:p-7">
                   <h2 className="text-lg font-semibold tracking-tight text-[#111827]">
                     {isEmergency ? '3. Patient details' : '3. Date & patient details'}
                   </h2>
@@ -923,7 +923,7 @@ export function OpdBookingView() {
                                 setAppointmentDate(e.target.value);
                                 clearError('appointmentDate');
                               }}
-                              className={`${inputBase} pl-9 ${
+                              className={`${inputBase} max-w-full min-w-0 appearance-none pl-9 ${
                                 errors.appointmentDate ? 'border-[#b91c1c]' : 'border-[#d0d5dd]'
                               }`}
                             />
@@ -1171,7 +1171,7 @@ export function OpdBookingView() {
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-4 pt-2">
+                    <div className="flex flex-col items-stretch gap-3 pt-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
                       <button
                         type="submit"
                         className={`inline-flex min-h-[44px] items-center justify-center rounded-md px-6 py-2.5 text-sm font-semibold text-white whitespace-nowrap transition-colors ${

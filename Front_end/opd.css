@@ -883,9 +883,31 @@ body.is-emergency-mode textarea:focus-visible {
 }
 
 @media (max-width: 720px) {
+  .topbar-inner {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .brand-wordmark {
+    order: 1;
+  }
+
+  .topbar-action {
+    order: 2;
+    margin-left: auto;
+  }
+
   .topbar-nav {
-    gap: 16px;
+    order: 3;
+    flex: 0 0 100%;
+    justify-content: space-between;
+    gap: 12px;
     font-size: 13px;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
   }
 
   .priority-grid,

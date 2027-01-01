@@ -45,9 +45,9 @@ export function HomePage({ onOpenEmergency, onOpenOpd, onOpenPortal }: HomePageP
           2nd: Wide clinical visual directly on the restrained matte canvas
           3rd: Constrained supporting copy + centered Emergency Help primary CTA
       */}
-      <section className="bg-[#f6f7f8] pt-12 pb-20 sm:pt-16 sm:pb-24 lg:pt-20 lg:pb-28">
-        <div className="mx-auto max-w-[1000px] px-6 text-center lg:px-8">
-          <h1 className="hero-reveal mx-auto max-w-[18ch] text-[clamp(2.5rem,5.2vw,4.35rem)] leading-[1.04] font-semibold tracking-[-0.035em] text-[#111827]">
+      <section className="bg-[#f6f7f8] pt-10 pb-14 sm:pt-16 sm:pb-24 lg:pt-20 lg:pb-28">
+        <div className="mx-auto max-w-[1000px] px-4 text-center sm:px-6 lg:px-8">
+          <h1 className="hero-reveal mx-auto max-w-[18ch] text-[clamp(2rem,5.2vw,4.35rem)] leading-[1.06] font-semibold tracking-[-0.035em] text-[#111827]">
             Urgent medical help, connected in seconds.
           </h1>
         </div>
@@ -83,7 +83,7 @@ export function HomePage({ onOpenEmergency, onOpenOpd, onOpenPortal }: HomePageP
             <button
               type="button"
               onClick={onOpenEmergency}
-              className="group inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-lg bg-[#b91c1c] px-9 py-3.5 text-base font-semibold text-white whitespace-nowrap shadow-[0_1px_2px_rgba(17,24,39,0.08)] transition-all duration-150 ease-out hover:-translate-y-0.5 hover:bg-[#991b1b] hover:shadow-[0_6px_18px_rgba(185,28,28,0.22)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b91c1c] active:translate-y-0"
+              className="group inline-flex min-h-[52px] w-full max-w-[300px] items-center justify-center gap-2.5 rounded-lg bg-[#b91c1c] px-7 py-3.5 text-base font-semibold text-white whitespace-nowrap shadow-[0_1px_2px_rgba(17,24,39,0.08)] transition-all duration-150 ease-out hover:-translate-y-0.5 hover:bg-[#991b1b] hover:shadow-[0_6px_18px_rgba(185,28,28,0.22)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b91c1c] active:translate-y-0 sm:min-h-[54px] sm:w-auto sm:max-w-none sm:px-9"
             >
               <PhoneCall className="h-4.5 w-4.5 shrink-0 transition-transform duration-150 group-hover:scale-105" />
               Emergency Help
@@ -93,8 +93,8 @@ export function HomePage({ onOpenEmergency, onOpenOpd, onOpenPortal }: HomePageP
       </section>
 
       {/* Section 3: Why Trust FastAid — License Verification */}
-      <section className="reveal-section border-t border-[#e4e7ec] bg-[#eef0f3] py-24 lg:py-32">
-        <div className="mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-12 px-6 lg:grid-cols-12 lg:gap-16 lg:px-8">
+      <section className="reveal-section border-t border-[#e4e7ec] bg-[#eef0f3] py-16 sm:py-24 lg:py-32">
+        <div className="mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-12 px-4 sm:px-6 lg:grid-cols-12 lg:gap-16 lg:px-8">
           <div className="lg:col-span-6">
             <figure className="overflow-hidden rounded-2xl bg-[#e4e7ec]">
               {verifyImgFailed ? (
@@ -137,19 +137,19 @@ export function HomePage({ onOpenEmergency, onOpenOpd, onOpenPortal }: HomePageP
       </section>
 
       {/* Section 4: Clear Next Steps */}
-      <section className="reveal-section border-t border-[#e4e7ec] bg-[#fafbfc] py-24 lg:py-32">
-        <div className="mx-auto max-w-[1200px] px-6 lg:px-8">
+      <section className="reveal-section border-t border-[#e4e7ec] bg-[#fafbfc] py-16 sm:py-24 lg:py-32">
+        <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
           <div className="max-w-[48ch]">
             <h2 className="text-[clamp(1.75rem,3vw,2.4rem)] leading-[1.15] font-semibold tracking-[-0.025em] text-[#111827]">
               What would you like to do next?
             </h2>
           </div>
 
-          <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
+          <div className="mt-8 grid grid-cols-1 gap-4 sm:mt-12 sm:gap-6 md:grid-cols-3">
             <button
               type="button"
               onClick={onOpenEmergency}
-              className="group flex flex-col justify-between rounded-[14px] border border-[#d0d5dd] bg-white p-7 text-left transition-colors duration-150 hover:border-[#b91c1c]"
+              className="group flex flex-col justify-between rounded-[14px] border border-[#d0d5dd] bg-white p-5 text-left transition-colors duration-150 hover:border-[#b91c1c] sm:p-7"
             >
               <div>
                 <h3 className="text-lg font-semibold text-[#991b1b]">Emergency Help</h3>
@@ -158,7 +158,7 @@ export function HomePage({ onOpenEmergency, onOpenOpd, onOpenPortal }: HomePageP
                   doctor immediately.
                 </p>
               </div>
-              <span className="mt-8 inline-flex items-center gap-1.5 text-sm font-semibold text-[#b91c1c]">
+              <span className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-[#b91c1c] sm:mt-8">
                 Connect now
                 <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" />
               </span>
@@ -167,7 +167,7 @@ export function HomePage({ onOpenEmergency, onOpenOpd, onOpenPortal }: HomePageP
             <button
               type="button"
               onClick={onOpenOpd}
-              className="group flex flex-col justify-between rounded-[14px] border border-[#d0d5dd] bg-white p-7 text-left transition-colors duration-150 hover:border-[#0f766e]"
+              className="group flex flex-col justify-between rounded-[14px] border border-[#d0d5dd] bg-white p-5 text-left transition-colors duration-150 hover:border-[#0f766e] sm:p-7"
             >
               <div>
                 <h3 className="text-lg font-semibold text-[#111827]">Book OPD Visit</h3>
@@ -176,7 +176,7 @@ export function HomePage({ onOpenEmergency, onOpenOpd, onOpenPortal }: HomePageP
                   Emergency Priority triage.
                 </p>
               </div>
-              <span className="mt-8 inline-flex items-center gap-1.5 text-sm font-semibold text-[#0f766e]">
+              <span className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-[#0f766e] sm:mt-8">
                 Open OPD booking
                 <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" />
               </span>
@@ -185,7 +185,7 @@ export function HomePage({ onOpenEmergency, onOpenOpd, onOpenPortal }: HomePageP
             <button
               type="button"
               onClick={onOpenPortal}
-              className="group flex flex-col justify-between rounded-[14px] border border-[#d0d5dd] bg-white p-7 text-left transition-colors duration-150 hover:border-[#111827]"
+              className="group flex flex-col justify-between rounded-[14px] border border-[#d0d5dd] bg-white p-5 text-left transition-colors duration-150 hover:border-[#111827] sm:p-7"
             >
               <div>
                 <h3 className="text-lg font-semibold text-[#111827]">Staff &amp; Doctor Portal</h3>
@@ -194,7 +194,7 @@ export function HomePage({ onOpenEmergency, onOpenOpd, onOpenPortal }: HomePageP
                   original license.
                 </p>
               </div>
-              <span className="mt-8 inline-flex items-center gap-1.5 text-sm font-semibold text-[#111827]">
+              <span className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-[#111827] sm:mt-8">
                 Open staff portal
                 <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" />
               </span>

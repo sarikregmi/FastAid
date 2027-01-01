@@ -269,8 +269,8 @@ export function EmergencyCallPage({
   };
 
   return (
-    <main className="panel-reveal min-h-[calc(100vh-140px)] bg-[#eef0f3] py-14 sm:py-20">
-      <div className="mx-auto max-w-[680px] px-6 lg:px-8">
+    <main className="panel-reveal min-h-[calc(100vh-140px)] bg-[#eef0f3] py-8 sm:py-14 lg:py-20">
+      <div className="mx-auto max-w-[680px] px-4 sm:px-6 lg:px-8">
         <button
           type="button"
           onClick={backToHome}
@@ -281,7 +281,7 @@ export function EmergencyCallPage({
         </button>
 
         {step === 'form' && (
-          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-7 sm:p-10">
+          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-5 sm:p-10">
             <h1 className="text-[clamp(1.65rem,3vw,2.15rem)] leading-[1.15] font-semibold tracking-[-0.025em] text-[#111827]">
               Request emergency doctor help
             </h1>
@@ -289,7 +289,7 @@ export function EmergencyCallPage({
               Add your contact details. You will wait until a doctor volunteers to take your call.
             </p>
 
-            <form onSubmit={handleSubmitDetails} noValidate className="mt-8 space-y-5">
+            <form onSubmit={handleSubmitDetails} noValidate className="mt-7 space-y-5 sm:mt-8">
               <div>
                 <label htmlFor="emergencyName" className="mb-1.5 block text-sm font-medium">
                   Full name
@@ -507,7 +507,7 @@ export function EmergencyCallPage({
         )}
 
         {step === 'choose' && (
-          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-7 sm:p-10">
+          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-5 sm:p-10">
             <p className="text-xs font-medium text-[#525866]">
               {patientName.trim()} · {patientPhone.trim()}
             </p>
@@ -518,7 +518,7 @@ export function EmergencyCallPage({
               Your request goes into the doctor queue. The call starts only after a doctor volunteers.
             </p>
             {requestError && <p role="alert" className="mt-4 text-sm text-[#b91c1c]">{requestError}</p>}
-            <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="mt-7 grid grid-cols-1 gap-3 sm:mt-8 sm:grid-cols-2 sm:gap-4">
               <button
                 type="button"
                 disabled={requesting}
@@ -555,7 +555,7 @@ export function EmergencyCallPage({
         )}
 
         {step === 'waiting' && (
-          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-7 text-center sm:p-10" aria-live="polite">
+          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-5 text-center sm:p-10" aria-live="polite">
             <Clock className="mx-auto h-10 w-10 animate-pulse text-[#0f766e]" />
             <h1 className="mt-5 text-2xl font-semibold text-[#111827]">
               Waiting for a doctor
@@ -605,7 +605,7 @@ export function EmergencyCallPage({
                 />
               </div>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+            <div className="flex flex-col items-stretch gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
               <button
                 type="button"
                 onClick={() => setStep('ended')}
@@ -618,7 +618,7 @@ export function EmergencyCallPage({
         )}
 
         {step === 'ended' && (
-          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-7 sm:p-10">
+          <section className="rounded-2xl border border-[#d0d5dd] bg-white p-5 sm:p-10">
             <h1 className="text-2xl font-semibold text-[#111827]">Call ended</h1>
             <p className="mt-3 text-sm text-[#525866]">
               You can request another call or book a priority OPD visit.
@@ -636,7 +636,7 @@ export function EmergencyCallPage({
                 />
               )}
             </section>
-            <div className="mt-7 flex flex-wrap gap-3">
+            <div className="mt-7 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:gap-3">
               <button
                 type="button"
                 onClick={() => {

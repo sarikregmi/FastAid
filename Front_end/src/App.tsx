@@ -71,19 +71,19 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#f6f7f8] text-[#111827]">
       {/* Quiet Matte White Top Bar */}
-      <header className="no-print sticky top-0 z-30 border-b border-[#e4e7ec] bg-[#f6f7f8]/92 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6 lg:px-8">
+      <header className="no-print sticky top-0 z-30 border-b border-[#e4e7ec] bg-[#f6f7f8]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5 px-4 sm:h-16 sm:flex-nowrap sm:gap-8 sm:py-0 sm:px-6 lg:px-8">
           <button
             type="button"
             onClick={navigateToHome}
-            className="text-base font-bold tracking-tight text-[#111827] whitespace-nowrap shrink-0"
+            className="order-1 text-base font-bold tracking-tight text-[#111827] whitespace-nowrap shrink-0"
           >
             FastAid
           </button>
 
           <nav
             aria-label="Primary navigation"
-            className="flex items-center gap-4 text-xs text-[#525866] sm:gap-8 sm:text-sm"
+            className="order-3 flex w-full items-center justify-between gap-4 border-t border-[#e4e7ec] pt-2 text-xs text-[#525866] sm:order-2 sm:w-auto sm:justify-center sm:gap-8 sm:border-t-0 sm:pt-0 sm:text-sm"
           >
             <button
               type="button"
@@ -128,7 +128,7 @@ export default function App() {
             type="button"
             onClick={navigateToEmergency}
             aria-current={activeView === 'emergency' ? 'page' : undefined}
-            className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-md bg-[#b91c1c] px-3 py-2 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#991b1b] sm:px-4"
+            className="order-2 hidden min-h-[36px] shrink-0 items-center justify-center rounded-md bg-[#b91c1c] px-3 py-2 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#991b1b] sm:order-3 sm:inline-flex sm:px-4"
           >
             Emergency<span className="hidden sm:inline">&nbsp;Help</span>
           </button>
@@ -150,10 +150,10 @@ export default function App() {
         <OpdBookingView />
       ) : (
       <main>
-        <section className="bg-[#f6f7f8] py-20 lg:py-28" id="hero">
-          <div className="mx-auto grid max-w-[1160px] grid-cols-1 items-start gap-12 px-6 lg:grid-cols-12 lg:gap-16 lg:px-8">
+        <section className="bg-[#f6f7f8] py-12 sm:py-20 lg:py-28" id="hero">
+          <div className="mx-auto grid max-w-[1160px] grid-cols-1 items-start gap-8 px-4 sm:gap-12 sm:px-6 lg:grid-cols-12 lg:gap-16 lg:px-8">
             <div className="lg:col-span-5">
-              <h1 className="text-[clamp(2.35rem,4vw,3.35rem)] leading-[1.1] font-semibold tracking-[-0.03em]">
+              <h1 className="text-[clamp(1.95rem,4vw,3.35rem)] leading-[1.1] font-semibold tracking-[-0.03em]">
                 Trusted access for doctors and medical staff.
               </h1>
               <p className="mt-5 max-w-[36ch] text-[15px] leading-relaxed text-[#525866]">
@@ -187,16 +187,16 @@ export default function App() {
           </div>
         </section>
 
-        <section className="border-t border-[#e4e7ec] bg-[#eef0f3] py-24 lg:py-32" id="portal">
-          <div className="mx-auto max-w-[1200px] px-6 lg:px-8">
+        <section className="border-t border-[#e4e7ec] bg-[#eef0f3] py-14 sm:py-24 lg:py-32" id="portal">
+          <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-[540px]">
               <AuthCard mode={authMode} onModeChange={setAuthMode} />
             </div>
           </div>
         </section>
 
-        <section className="border-t border-[#e4e7ec] bg-[#fafbfc] py-24 lg:py-32" id="verification">
-          <div className="mx-auto grid max-w-[1200px] grid-cols-1 items-start gap-12 px-6 lg:grid-cols-12 lg:gap-16 lg:px-8">
+        <section className="border-t border-[#e4e7ec] bg-[#fafbfc] py-14 sm:py-24 lg:py-32" id="verification">
+          <div className="mx-auto grid max-w-[1200px] grid-cols-1 items-start gap-12 px-4 sm:px-6 lg:grid-cols-12 lg:gap-16 lg:px-8">
             <div className="lg:col-span-5">
               <h2 className="text-[28px] font-bold tracking-tight lg:text-[34px]">
                 Acceptable original licenses
@@ -250,10 +250,10 @@ export default function App() {
       )}
 
       {/* Quiet Matte White Footer */}
-      <footer className="no-print border-t border-[#e4e7ec] bg-[#f6f7f8] py-12 text-[#525866]">
-        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-6 px-6 lg:px-8">
+      <footer className="no-print border-t border-[#e4e7ec] bg-[#f6f7f8] py-10 text-[#525866] sm:py-12">
+        <div className="mx-auto flex max-w-[1200px] flex-col items-start justify-between gap-5 px-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6 sm:px-6 lg:px-8">
           <p className="text-sm font-bold text-[#111827]">FastAid</p>
-          <div className="flex flex-wrap items-center gap-8 text-sm">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm sm:gap-8">
             <button
               type="button"
               onClick={navigateToHome}

@@ -343,7 +343,7 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
   if (confirmation) {
     return (
       <div
-        className="panel-reveal rounded-[14px] border border-[#e2e8f0] bg-white p-6 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.08),0_2px_6px_rgba(15,23,42,0.03)] sm:p-8"
+        className="panel-reveal rounded-[14px] border border-[#e2e8f0] bg-white p-5 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.08),0_2px_6px_rgba(15,23,42,0.03)] sm:p-8"
         aria-live="polite"
       >
         <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-[#f0fdfa] text-[#0f766e]">
@@ -409,11 +409,11 @@ export function AuthCard({ mode, onModeChange }: AuthCardProps) {
 
   return (
     <div
-      className="rounded-[14px] border border-[#e2e8f0] bg-white p-6 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.08),0_2px_6px_rgba(15,23,42,0.03)] sm:p-8"
+      className="rounded-[14px] border border-[#e2e8f0] bg-white p-5 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.08),0_2px_6px_rgba(15,23,42,0.03)] sm:p-8"
       aria-live="polite"
     >
       <div className="mb-5">
-        <h1 className="text-[26px] leading-tight font-bold tracking-tight text-[#0f172a]">
+        <h1 className="text-[22px] leading-tight font-bold tracking-tight text-[#0f172a] sm:text-[26px]">
           {mode === 'login'
             ? 'Responder Sign In'
             : 'Create Responder Account'}
