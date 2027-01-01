@@ -86,6 +86,10 @@ def create_call():
         doctor_id=user.id,
         patient_name=data.get("patient_name")
         or (emergency.patient_name if emergency else None),
+        patient_description=(
+            data.get("description")
+            or (emergency.condition if emergency else "Not confirmed")
+        ).strip(),
         room_id=room_id,
         call_type=call_type
     )
@@ -167,10 +171,15 @@ def get_call_report(call_id):
     call = _call_for_doctor(call_id)
     if not call:
         return jsonify({"error": "Call not found."}), 404
+    call_details = {
+        "patient_name": call.patient_name,
+        "description": call.patient_description or "Not confirmed",
+    }
     report = CallReport.query.filter_by(call_id=call.id).first()
     if report is None:
         return jsonify(
             {
+                **call_details,
                 "call_id": call.id,
                 "patient_transcript": "",
                 "doctor_transcript": "",
@@ -187,7 +196,12 @@ def get_call_report(call_id):
                 "report_status": "draft",
             }
         ), 200
-    return jsonify(report.to_dict()), 200
+    result = report.to_dict()
+    result.update({
+        "patient_name": call.patient_name,
+        "description": call.patient_description or "Not confirmed",
+    })
+    return jsonify(result), 200
 
 
 @calls_bp.post("/<int:call_id>/report/draft")

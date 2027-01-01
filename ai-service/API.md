@@ -96,15 +96,19 @@ Errors: HTTP 400 for missing, non-string, or empty text; HTTP 413 for text over
 
 `POST /api/transcribe` as multipart form data. Send an audio file in `audio`;
 `lang` may be `ne`, `en`, or `auto`; it identifies or hints at the spoken
-language. Whisper translates recognized speech into English.
+language. The response includes the detected `language`, `source_text` and
+`source_segments` in the original language, plus English `text` and timestamped
+`segments`. English input is transcribed once; non-English input is also
+translated to English.
 
 ```sh
 curl -X POST http://127.0.0.1:5001/api/transcribe \
   -F 'audio=@sample.wav' -F 'lang=auto'
 ```
 
-Success returns the detected source `language`, English `text`, and timestamped
-`segments` containing `start`, `end`, and English `text`. Upload limit is 25 MiB.
+The full-text fields normalize whitespace, initial capitalization, and final
+punctuation only. Segment text remains verbatim so clinicians can compare it
+with the audio. Upload limit is 25 MiB.
 Errors: HTTP 400 for invalid/empty audio or unsupported language; HTTP 413 for
 an oversized request; HTTP 503 if Whisper or FFmpeg is unavailable.
 
@@ -115,8 +119,12 @@ and `doctor_audio`, plus optional `lang` (`ne`, `en`, or `auto`). Either or
 both audio files may be omitted so the doctor can enter a report manually.
 Optional `patient_start_offset_ms` and `doctor_start_offset_ms` align each
 recording to the same call start; use `0` when the recording started together.
-Spoken audio is translated to English in the transcript fields. Each transcript
-object's `language` field reports the detected source language.
+Each transcript object includes `source_text` and `source_segments` in the
+detected original language, as well as `text` and `segments` in English. The
+doctor review shows both versions and saves them together. The combined
+time-ordered English transcript joins adjacent ASR segments into utterances
+and adds only whitespace, capitalization, and punctuation; it does not rewrite
+or omit words. A doctor must still check the wording against the recording.
 
 ```sh
 curl -X POST http://127.0.0.1:5001/api/note \

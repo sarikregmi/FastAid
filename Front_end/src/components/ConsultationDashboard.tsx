@@ -22,14 +22,38 @@ interface ActiveCall {
   room_url: string;
   room_id: string;
   call_type: 'audio' | 'video';
+  patient_name?: string;
+  patient_details?: string;
+  description?: string;
 }
 
 interface WaitingCall {
   id: number;
   patient_name: string;
+  description?: string;
   call_type: 'audio' | 'video';
   created_at: string;
   position: number;
+}
+
+interface OpdBooking {
+  tokenId: string;
+  queueNumber: number | null;
+  priority: 'normal' | 'emergency';
+  status: 'confirmed' | 'rescheduled' | 'cancelled';
+  doctorName: string;
+  department: string;
+  hospital: string;
+  room: string;
+  appointmentDate: string;
+  visitType: 'new' | 'follow_up';
+  patientName: string;
+  age: string;
+  gender: string;
+  phone: string;
+  email: string;
+  symptoms: string;
+  createdAt: string;
 }
 
 interface Props {
@@ -40,10 +64,16 @@ interface CallReview {
   callId: number;
   recording: RecordingResult | null;
   existingReport?: boolean;
+  patientName?: string;
+  description?: string;
 }
 
 export default function ConsultationDashboard({ onLogout }: Props) {
   const [patientName, setPatientName] = useState('');
+  const [patientDescription, setPatientDescription] = useState('');
+  const [patientDetails, setPatientDetails] = useState('');
+  const [opdBookings, setOpdBookings] = useState<OpdBooking[]>([]);
+  const [selectedOpdBookingId, setSelectedOpdBookingId] = useState('');
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
   const [history, setHistory] = useState<CallRecord[]>([]);
   const [waitingCalls, setWaitingCalls] = useState<WaitingCall[]>([]);
@@ -67,6 +97,17 @@ export default function ConsultationDashboard({ onLogout }: Props) {
   const headers = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`,
+  };
+
+  const loadOpdBookings = () => {
+    try {
+      const stored = JSON.parse(
+        localStorage.getItem('fastaid_opd_bookings_v1') || '[]'
+      );
+      setOpdBookings(Array.isArray(stored) ? stored : []);
+    } catch {
+      setOpdBookings([]);
+    }
   };
 
   const loadHistory = async () => {
@@ -104,8 +145,16 @@ export default function ConsultationDashboard({ onLogout }: Props) {
   useEffect(() => {
     loadHistory();
     void loadWaitingCalls();
+    loadOpdBookings();
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === 'fastaid_opd_bookings_v1') loadOpdBookings();
+    };
+    window.addEventListener('storage', handleStorage);
     const interval = window.setInterval(() => void loadWaitingCalls(), 5000);
-    return () => window.clearInterval(interval);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.clearInterval(interval);
+    };
   }, []);
 
   const startCall = async (type: 'audio' | 'video') => {
@@ -119,6 +168,8 @@ export default function ConsultationDashboard({ onLogout }: Props) {
         body: JSON.stringify({
           call_type: type,
           patient_name: patientName.trim() || 'Patient',
+          patient_details: patientDetails,
+          description: patientDescription.trim() || 'Not confirmed',
         }),
       });
 
@@ -133,6 +184,9 @@ export default function ConsultationDashboard({ onLogout }: Props) {
         room_url: data.room_url,
         room_id: data.room_id,
         call_type: type,
+        patient_name: patientName.trim() || 'Patient',
+        patient_details: patientDetails,
+        description: patientDescription.trim() || 'Not confirmed',
       });
 
       await loadHistory();
@@ -156,9 +210,28 @@ export default function ConsultationDashboard({ onLogout }: Props) {
       console.error(err);
     }
 
-    setCallReview({ callId: activeCall.id, recording: finishedRecording || null });
+    setCallReview({
+      callId: activeCall.id,
+      recording: finishedRecording || null,
+      patientName: activeCall.patient_name,
+      description: activeCall.description,
+    });
     setActiveCall(null);
     await loadHistory();
+  };
+
+  const selectOpdBooking = (booking: OpdBooking) => {
+    setSelectedOpdBookingId(booking.tokenId);
+    setPatientName(booking.patientName);
+    setPatientDetails(
+      [
+        `Age: ${booking.age || 'Not confirmed'}`,
+        `Gender: ${booking.gender || 'Not confirmed'}`,
+        `Phone: ${booking.phone || 'Not confirmed'}`,
+        `Token: ${booking.tokenId}`,
+      ].join(' · ')
+    );
+    setPatientDescription(booking.symptoms);
   };
 
   const volunteerForCall = async (waitingCallId: number) => {
@@ -181,6 +254,8 @@ export default function ConsultationDashboard({ onLogout }: Props) {
         room_url: data.call.room_url,
         room_id: data.call.room_id,
         call_type: data.call.call_type,
+        patient_name: data.call.patient_name,
+        description: data.call.description,
       });
       await loadWaitingCalls();
       await loadHistory();
@@ -209,6 +284,8 @@ export default function ConsultationDashboard({ onLogout }: Props) {
         doctorName={user?.full_name || 'Doctor'}
         recording={callReview.recording}
         existingReport={callReview.existingReport}
+        patientName={callReview.patientName}
+        description={callReview.description}
         onDone={() => setCallReview(null)}
       />
     );
@@ -236,6 +313,28 @@ export default function ConsultationDashboard({ onLogout }: Props) {
               End consultation
             </button>
           </div>
+
+          {(activeCall.patient_name || activeCall.description) && (
+            <section className="mb-5 rounded-xl border border-[#e2e8f0] bg-white p-4">
+              <h2 className="text-sm font-semibold">Patient details</h2>
+              {activeCall.patient_name && (
+                <p className="mt-1 text-sm">
+                  <span className="font-medium">Name:</span> {activeCall.patient_name}
+                </p>
+              )}
+              {activeCall.patient_details && (
+                <p className="mt-1 text-sm">
+                  <span className="font-medium">Details:</span>{' '}
+                  {activeCall.patient_details}
+                </p>
+              )}
+              {activeCall.description && activeCall.description !== 'Not confirmed' && (
+                <p className="mt-1 text-sm">
+                  <span className="font-medium">Description:</span> {activeCall.description}
+                </p>
+              )}
+            </section>
+          )}
 
           <div className="overflow-hidden rounded-xl border border-[#e2e8f0] bg-white">
             <VideoRoom
@@ -282,6 +381,72 @@ export default function ConsultationDashboard({ onLogout }: Props) {
 
         {user?.role === 'doctor' && (
           <section className="mb-8 rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
+            <div className="mb-5">
+              <h3 className="text-lg font-semibold">OPD patients</h3>
+              <p className="mt-1 text-sm text-[#64748b]">
+                Select a booking to automatically fill the patient name and reason for visit.
+              </p>
+            </div>
+
+            {opdBookings.filter(
+              (booking) =>
+                booking.priority === 'normal' &&
+                booking.status !== 'cancelled'
+            ).length === 0 ? (
+              <p className="text-sm text-[#64748b]">No OPD bookings are available.</p>
+            ) : (
+              <div className="divide-y divide-[#e2e8f0]">
+                {opdBookings
+                  .filter(
+                    (booking) =>
+                      booking.priority === 'normal' &&
+                      booking.status !== 'cancelled'
+                  )
+                  .sort((a, b) => a.appointmentDate.localeCompare(b.appointmentDate))
+                  .map((booking) => (
+                    <div
+                      key={booking.tokenId}
+                      className="flex flex-wrap items-start justify-between gap-4 py-4"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold">{booking.patientName}</p>
+                          <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">
+                            {booking.tokenId}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-sm text-[#475569]">
+                          {booking.age || 'Age not confirmed'} · {booking.gender || 'Gender not confirmed'}
+                          {' · '}{booking.phone}
+                        </p>
+                        <p className="mt-1 text-sm text-[#475569]">
+                          <span className="font-medium">Reason:</span> {booking.symptoms}
+                        </p>
+                        <p className="mt-1 text-xs text-[#64748b]">
+                          {booking.appointmentDate} · {booking.visitType === 'follow_up' ? 'Follow-up' : 'New visit'}
+                          {' · '}{booking.doctorName}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => selectOpdBooking(booking)}
+                        className={`rounded-md px-4 py-2.5 text-sm font-semibold ${
+                          selectedOpdBookingId === booking.tokenId
+                            ? 'bg-[#d1fae5] text-[#065f46]'
+                            : 'bg-[#0f766e] text-white hover:bg-[#115e59]'
+                        }`}
+                      >
+                        {selectedOpdBookingId === booking.tokenId ? 'Selected' : 'Use patient details'}
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {user?.role === 'doctor' && (
+          <section className="mb-8 rounded-xl border border-[#e2e8f0] bg-white p-6 shadow-sm">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-lg font-semibold">Patients waiting for a doctor</h3>
@@ -310,6 +475,9 @@ export default function ConsultationDashboard({ onLogout }: Props) {
                   >
                     <div>
                       <p className="font-semibold">{waitingCall.patient_name}</p>
+                      <p className="mt-1 max-w-xl text-sm text-[#475569]">
+                        {waitingCall.description || 'No description provided'}
+                      </p>
                       <p className="mt-1 text-xs text-[#64748b]">
                         Queue #{waitingCall.position} · {waitingCall.call_type} call · Waiting since{' '}
                         {new Date(waitingCall.created_at).toLocaleTimeString()}
@@ -342,6 +510,17 @@ export default function ConsultationDashboard({ onLogout }: Props) {
             onChange={(e) => setPatientName(e.target.value)}
             placeholder="Enter patient name"
             className="mt-2 min-h-12 w-full rounded-md border border-[#cbd5e1] px-4 outline-none focus:border-[#0f766e] sm:max-w-md"
+          />
+
+          <label className="mt-5 block text-sm font-medium">
+            Patient details / reason for visit
+          </label>
+          <textarea
+            value={patientDescription}
+            onChange={(e) => setPatientDescription(e.target.value)}
+            rows={3}
+            placeholder="Automatically filled from the selected OPD booking"
+            className="mt-2 w-full rounded-md border border-[#cbd5e1] px-4 py-3 outline-none focus:border-[#0f766e] sm:max-w-2xl"
           />
 
           {error && (

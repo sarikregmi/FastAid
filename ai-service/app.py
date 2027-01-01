@@ -100,14 +100,45 @@ def _get_whisper_model():
                             del model
                         if device == "cuda":
                             _logger.warning(
-                                "Whisper CUDA inference unavailable (%s); trying CPU.",
+                                "Whisper CUDA inference unavailable (%s: %s); trying CPU.",
                                 type(error).__name__,
+                                error,
                             )
                 if _whisper_model is None:
                     if last_error is not None:
                         raise last_error
                     raise RuntimeError("No Whisper device could be initialized.")
     return _whisper_model
+
+
+def _format_transcript_text(text: str) -> str:
+    text = " ".join(text.split())
+    if not text:
+        return ""
+    text = text[0].upper() + text[1:]
+    if text.endswith((".", "!", "?", "।")):
+        return text
+    if re.match(
+        r"^(what|who|where|when|why|how|which|can|could|would|will|"
+        r"do|does|did|is|are|am|was|were)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        return f"{text}?"
+    return f"{text}."
+
+
+def _is_english_language(language: str) -> bool:
+    return language.strip().lower() in {"en", "english"}
+
+
+def _source_language_label(language: str) -> str:
+    normalized = language.strip().lower()
+    if normalized in {"ne", "nepali"}:
+        return "Nepali"
+    if normalized in {"en", "english"}:
+        return "English"
+    return "Original language"
 
 
 def _transcribe_path(audio_path: Path, language: str) -> dict:
@@ -140,26 +171,52 @@ def _transcribe_path(audio_path: Path, language: str) -> dict:
 
     model = _get_whisper_model()
     with _transcribe_lock:
-        segments, info = model.transcribe(
+        source_segments, info = model.transcribe(
             audio_samples,
             language=None if language == "auto" else language,
-            task="translate",
+            task="transcribe",
             beam_size=1,
             condition_on_previous_text=False,
             vad_filter=True,
         )
-        timed_segments = [
+        source_segments = [
             {
                 "start": float(segment.start),
                 "end": float(segment.end),
                 "text": segment.text.strip(),
             }
-            for segment in segments
+            for segment in source_segments
         ]
+        source_text = " ".join(segment["text"] for segment in source_segments).strip()
+        if _is_english_language(info.language):
+            translated_segments = source_segments
+            translated_text = source_text
+        else:
+            translated, _ = model.transcribe(
+                audio_samples,
+                language=info.language,
+                task="translate",
+                beam_size=1,
+                condition_on_previous_text=False,
+                vad_filter=True,
+            )
+            translated_segments = [
+                {
+                    "start": float(segment.start),
+                    "end": float(segment.end),
+                    "text": segment.text.strip(),
+                }
+                for segment in translated
+            ]
+            translated_text = " ".join(
+                segment["text"] for segment in translated_segments
+            ).strip()
     return {
         "language": info.language,
-        "text": " ".join(segment["text"] for segment in timed_segments),
-        "segments": timed_segments,
+        "source_text": _format_transcript_text(source_text),
+        "source_segments": source_segments,
+        "text": _format_transcript_text(translated_text),
+        "segments": translated_segments,
     }
 
 
@@ -215,11 +272,11 @@ def _groq_transcribe_bytes(audio_bytes: bytes, language: str, filename: str) -> 
     source_language = result.get("language", "unknown")
     if not isinstance(source_language, str):
         source_language = "unknown"
-    text = result["text"].strip()
+    source_text = result["text"].strip()
     segments = result.get("segments", [])
     if not isinstance(segments, list):
         segments = []
-    timed_segments = [
+    source_segments = [
         {
             "start": segment["start"],
             "end": segment["end"],
@@ -232,7 +289,10 @@ def _groq_transcribe_bytes(audio_bytes: bytes, language: str, filename: str) -> 
         and isinstance(segment.get("text"), str)
     ]
 
-    if str(source_language).lower() not in {"en", "english"}:
+    if _is_english_language(source_language):
+        text = source_text
+        timed_segments = source_segments
+    else:
         translated = _groq_audio_request(
             "translations",
             audio_bytes,
@@ -242,7 +302,13 @@ def _groq_transcribe_bytes(audio_bytes: bytes, language: str, filename: str) -> 
         text = translated["text"].strip()
         timed_segments = []
 
-    return {"language": source_language, "text": text, "segments": timed_segments}
+    return {
+        "language": source_language,
+        "source_text": _format_transcript_text(source_text),
+        "source_segments": source_segments,
+        "text": _format_transcript_text(text),
+        "segments": timed_segments,
+    }
 
 
 def _transcribe_bytes(
@@ -490,14 +556,28 @@ def _triage_text(text: str) -> dict:
     }
 
 
-def _draft_note(patient_text: str, doctor_text: str) -> str:
-    patient_line = patient_text.strip() or "[No speech detected.]"
-    doctor_line = doctor_text.strip() or "[No speech detected.]"
+def _draft_note(
+    patient_text: str,
+    doctor_text: str,
+    patient_source_text: str = "",
+    doctor_source_text: str = "",
+    patient_language: str = "unknown",
+    doctor_language: str = "unknown",
+) -> str:
+    def transcript_block(speaker, text, source_text, language):
+        english_text = _format_transcript_text(text) or "[No speech detected.]"
+        source_text = source_text.strip()
+        if not source_text or source_text == text.strip():
+            return f"{speaker} transcript (English; automatic; verify):\n{english_text}"
+        return (
+            f"{speaker} transcript ({_source_language_label(language)} original; "
+            "automatic; verify):\n"
+            f"{source_text}\n\nEnglish translation:\n{english_text}"
+        )
+
     return (
-        "Patient transcript (English translation; automatic; verify):\n"
-        f"{patient_line}\n\n"
-        "Doctor transcript (English translation; automatic; verify):\n"
-        f"{doctor_line}\n\n"
+        f"{transcript_block('Patient', patient_text, patient_source_text, patient_language)}\n\n"
+        f"{transcript_block('Doctor', doctor_text, doctor_source_text, doctor_language)}\n\n"
         "Draft only. Doctor review and correction are required before sending."
     )
 
@@ -528,7 +608,7 @@ def _format_transcript_time(seconds: float) -> str:
 def _merge_transcripts(
     patient: dict, doctor: dict, patient_offset: float, doctor_offset: float
 ) -> str:
-    lines = []
+    events_by_speaker = {"Patient": [], "Doctor": []}
     for speaker, transcript, offset in (
         ("Patient", patient, patient_offset),
         ("Doctor", doctor, doctor_offset),
@@ -539,19 +619,42 @@ def _merge_transcripts(
                 continue
             text = segment.get("text")
             start = segment.get("start")
+            end = segment.get("end", start)
             if not isinstance(text, str) or not text.strip():
                 continue
             if not isinstance(start, (int, float)) or not math.isfinite(start):
                 continue
-            lines.append((start + offset, speaker, text.strip()))
+            if not isinstance(end, (int, float)) or not math.isfinite(end):
+                end = start
+            events_by_speaker[speaker].append(
+                (start + offset, end + offset, text.strip())
+            )
         if not segments and isinstance(transcript.get("text"), str):
             text = transcript["text"].strip()
             if text:
-                lines.append((offset, speaker, text))
-    lines.sort(key=lambda line: line[0])
+                events_by_speaker[speaker].append((offset, offset, text))
+
+    utterances = []
+    for speaker, events in events_by_speaker.items():
+        events.sort(key=lambda event: event[0])
+        for start, end, text in events:
+            if (
+                utterances
+                and utterances[-1]["speaker"] == speaker
+                and start - utterances[-1]["end"] <= 1.5
+                and not utterances[-1]["text"].endswith((".", "!", "?", "।"))
+            ):
+                utterances[-1]["end"] = end
+                utterances[-1]["text"] = f'{utterances[-1]["text"]} {text}'
+            else:
+                utterances.append(
+                    {"start": start, "end": end, "speaker": speaker, "text": text}
+                )
+    utterances.sort(key=lambda utterance: utterance["start"])
     return "\n".join(
-        f"{_format_transcript_time(start)} {speaker}: {text}"
-        for start, speaker, text in lines
+        f"{_format_transcript_time(utterance['start'])} {utterance['speaker']}: "
+        f"{_format_transcript_text(utterance['text'])}"
+        for utterance in utterances
     )
 
 
@@ -574,7 +677,13 @@ def _process_note_job(
         ("doctor", doctor_audio, doctor_filename),
     ):
         if audio is None:
-            transcripts[speaker] = {"text": "", "language": "unknown", "segments": []}
+            transcripts[speaker] = {
+                "text": "",
+                "source_text": "",
+                "source_segments": [],
+                "language": "unknown",
+                "segments": [],
+            }
             errors[speaker] = (
                 f"{speaker.title()} recording was not provided; enter details manually."
             )
@@ -589,7 +698,13 @@ def _process_note_job(
             ValueError,
             subprocess.SubprocessError,
         ):
-            transcripts[speaker] = {"text": "", "language": "unknown", "segments": []}
+            transcripts[speaker] = {
+                "text": "",
+                "source_text": "",
+                "source_segments": [],
+                "language": "unknown",
+                "segments": [],
+            }
             errors[speaker] = (
                 f"{speaker.title()} audio could not be transcribed; "
                 "enter or correct details manually."
@@ -615,7 +730,14 @@ def _process_note_job(
                 "merged_transcript": _merge_transcripts(
                     patient, doctor, patient_offset, doctor_offset
                 ),
-                "draft_note": _draft_note(patient["text"], doctor["text"]),
+                "draft_note": _draft_note(
+                    patient["text"],
+                    doctor["text"],
+                    patient.get("source_text", ""),
+                    doctor.get("source_text", ""),
+                    patient.get("language", "unknown"),
+                    doctor.get("language", "unknown"),
+                ),
                 "draft_report": _empty_report(),
                 "requires_doctor_review": True,
             }

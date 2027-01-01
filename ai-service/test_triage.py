@@ -197,7 +197,7 @@ class NoteJobTests(unittest.TestCase):
         self.assertEqual(body["doctor_transcript"]["text"], "Doctor words")
         self.assertEqual(
             body["merged_transcript"],
-            "00:00 Patient: Patient words\n00:00 Doctor: Doctor words",
+            "00:00 Patient: Patient words.\n00:00 Doctor: Doctor words.",
         )
         self.assertTrue(body["requires_doctor_review"])
 
@@ -216,8 +216,46 @@ class NoteJobTests(unittest.TestCase):
         )
         self.assertEqual(
             merged,
-            "00:03 Doctor: doctor words\n00:05 Patient: later patient words",
+            "00:03 Doctor: Doctor words.\n00:05 Patient: Later patient words.",
         )
+
+    def test_merge_transcripts_joins_fragmented_segments_into_utterances(self):
+        merged = service._merge_transcripts(
+            {
+                "text": "Hello doctor I have a sore throat",
+                "segments": [
+                    {"start": 0.1, "end": 0.8, "text": "Hello doctor"},
+                    {"start": 0.9, "end": 1.8, "text": "I have a sore throat"},
+                ],
+            },
+            {
+                "text": "what are you",
+                "segments": [
+                    {"start": 0.6, "end": 0.9, "text": "what"},
+                    {"start": 1.0, "end": 1.8, "text": "are you"},
+                ],
+            },
+            0.0,
+            0.0,
+        )
+        self.assertEqual(
+            merged,
+            "00:00 Patient: Hello doctor I have a sore throat.\n"
+            "00:00 Doctor: What are you?",
+        )
+
+    def test_draft_note_includes_original_language_and_english_translation(self):
+        draft = service._draft_note(
+            "My stomach hurts",
+            "Hello",
+            "मेरो पेट दुखेको छ",
+            "Hello",
+            "ne",
+            "en",
+        )
+        self.assertIn("Patient transcript (Nepali original", draft)
+        self.assertIn("मेरो पेट दुखेको छ", draft)
+        self.assertIn("English translation:\nMy stomach hurts.", draft)
 
     def test_transcription_failure_keeps_other_side_and_allows_manual_report(self):
         job_id = "partial-transcription"
@@ -277,7 +315,7 @@ class NoteJobTests(unittest.TestCase):
         self.assertEqual(job["transcription_status"], "partial")
         self.assertEqual(job["patient_transcript"]["text"], "Patient words")
         self.assertIn("Doctor recording was not provided", job["doctor_transcription_error"])
-        self.assertEqual(job["merged_transcript"], "00:01 Patient: Patient words")
+        self.assertEqual(job["merged_transcript"], "00:01 Patient: Patient words.")
 
     def test_manual_job_and_approval_save_auditable_final_version(self):
         response = app.test_client().post(

@@ -28,15 +28,30 @@ class TranscribeEndpointTests(unittest.TestCase):
 
     def test_returns_timed_segments_and_detected_language(self):
         transcribe = Mock(
-            return_value=(
-                iter(
-                    [
-                        SimpleNamespace(start=0.25, end=1.5, text=" My stomach hurts "),
-                        SimpleNamespace(start=1.5, end=2.4, text="doctor"),
-                    ]
+            side_effect=[
+                (
+                    iter(
+                        [
+                            SimpleNamespace(
+                                start=0.25, end=1.5, text=" मेरो पेट दुख्यो "
+                            ),
+                            SimpleNamespace(start=1.5, end=2.4, text="ज्वरो"),
+                        ]
+                    ),
+                    SimpleNamespace(language="ne"),
                 ),
-                SimpleNamespace(language="ne"),
-            )
+                (
+                    iter(
+                        [
+                            SimpleNamespace(
+                                start=0.25, end=1.5, text=" My stomach hurts "
+                            ),
+                            SimpleNamespace(start=1.5, end=2.4, text="doctor"),
+                        ]
+                    ),
+                    SimpleNamespace(language="ne"),
+                ),
+            ]
         )
         model = SimpleNamespace(transcribe=transcribe)
 
@@ -48,15 +63,22 @@ class TranscribeEndpointTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        transcribe.assert_called_once()
-        self.assertEqual(transcribe.call_args.kwargs["task"], "translate")
-        self.assertEqual(transcribe.call_args.kwargs["beam_size"], 1)
-        self.assertFalse(transcribe.call_args.kwargs["condition_on_previous_text"])
+        self.assertEqual(transcribe.call_count, 2)
+        self.assertEqual(transcribe.call_args_list[0].kwargs["task"], "transcribe")
+        self.assertEqual(transcribe.call_args_list[1].kwargs["task"], "translate")
+        for call in transcribe.call_args_list:
+            self.assertEqual(call.kwargs["beam_size"], 1)
+            self.assertFalse(call.kwargs["condition_on_previous_text"])
         self.assertEqual(
             response.get_json(),
             {
                 "language": "ne",
-                "text": "My stomach hurts doctor",
+                "source_text": "मेरो पेट दुख्यो ज्वरो.",
+                "source_segments": [
+                    {"start": 0.25, "end": 1.5, "text": "मेरो पेट दुख्यो"},
+                    {"start": 1.5, "end": 2.4, "text": "ज्वरो"},
+                ],
+                "text": "My stomach hurts doctor.",
                 "segments": [
                     {"start": 0.25, "end": 1.5, "text": "My stomach hurts"},
                     {"start": 1.5, "end": 2.4, "text": "doctor"},
@@ -87,18 +109,20 @@ class TranscribeEndpointTests(unittest.TestCase):
         service._whisper_model = None
         service._whisper_device = None
         try:
-            with (
-                patch("app.WHISPER_DEVICE", "cuda"),
-                patch("app.WHISPER_MODEL", "DontHash/neptrans-v4-ct2"),
-                patch("app.WHISPER_MODEL_REVISION", "v4.0.0"),
-                patch(
-                    "faster_whisper.WhisperModel",
-                    side_effect=[gpu_model, cpu_model],
-                ) as whisper_model,
-            ):
-                selected = service._get_whisper_model()
+            with self.assertLogs("app", level="WARNING") as logs:
+                with (
+                    patch("app.WHISPER_DEVICE", "cuda"),
+                    patch("app.WHISPER_MODEL", "DontHash/neptrans-v4-ct2"),
+                    patch("app.WHISPER_MODEL_REVISION", "v4.0.0"),
+                    patch(
+                        "faster_whisper.WhisperModel",
+                        side_effect=[gpu_model, cpu_model],
+                    ) as whisper_model,
+                ):
+                    selected = service._get_whisper_model()
             self.assertIs(selected, cpu_model)
             self.assertEqual(service._whisper_device, "cpu")
+            self.assertIn("CUDA runtime library is unavailable", logs.output[0])
             self.assertEqual(whisper_model.call_count, 2)
             self.assertEqual(
                 whisper_model.call_args_list[0].kwargs["device"],
@@ -138,7 +162,8 @@ class TranscribeEndpointTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         result = response.get_json()
         self.assertEqual(result["language"], "english")
-        self.assertEqual(result["text"], "My stomach hurts")
+        self.assertEqual(result["source_text"], "My stomach hurts.")
+        self.assertEqual(result["text"], "My stomach hurts.")
         self.assertEqual(result["segments"][0]["start"], 0.1)
         post.assert_called_once()
         self.assertEqual(
@@ -173,7 +198,15 @@ class TranscribeEndpointTests(unittest.TestCase):
 
         self.assertEqual(
             result,
-            {"language": "nepali", "text": "My stomach hurts", "segments": []},
+            {
+                "language": "nepali",
+                "source_text": "मलाई पेट दुख्यो.",
+                "source_segments": [
+                    {"start": 0.1, "end": 1.2, "text": "मलाई पेट दुख्यो"}
+                ],
+                "text": "My stomach hurts.",
+                "segments": [],
+            },
         )
         self.assertEqual(post.call_count, 2)
         self.assertEqual(

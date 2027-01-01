@@ -17,8 +17,8 @@ type ReportValues = Record<ReportField, string>;
 
 interface NoteJob {
   status: string;
-  patient_transcript?: { text?: string } | null;
-  doctor_transcript?: { text?: string } | null;
+  patient_transcript?: TranscriptResult | null;
+  doctor_transcript?: TranscriptResult | null;
   merged_transcript?: string;
   draft_note?: string;
   draft_report?: Partial<ReportValues>;
@@ -26,11 +26,19 @@ interface NoteJob {
   doctor_transcription_error?: string | null;
 }
 
+interface TranscriptResult {
+  text?: string;
+  source_text?: string;
+  language?: string;
+}
+
 interface Props {
   callId: number;
   doctorName: string;
   recording: RecordingResult | null;
   existingReport?: boolean;
+  patientName?: string;
+  description?: string;
   onDone: () => void;
 }
 
@@ -43,11 +51,32 @@ const emptyReport = (): ReportValues => ({
   go_to_hospital: 'Not confirmed',
 });
 
+function formatBilingualTranscript(transcript?: TranscriptResult | null): string {
+  const english = transcript?.text?.trim() || '';
+  const source = transcript?.source_text?.trim() || '';
+  if (!source) return english;
+
+  const language = transcript?.language?.toLowerCase();
+  const sourceLabel = language === 'ne' || language === 'nepali'
+    ? 'Nepali original'
+    : language === 'en' || language === 'english'
+      ? 'English original'
+      : 'Original language';
+  if (!english || source === english) return `${sourceLabel}:\n${source}`;
+
+  const englishLabel = language === 'en' || language === 'english'
+    ? 'English formatted transcript'
+    : 'English translation';
+  return `${sourceLabel}:\n${source}\n\n${englishLabel}:\n${english}`;
+}
+
 export default function CallReportReview({
   callId,
   doctorName,
   recording,
   existingReport = false,
+  patientName,
+  description,
   onDone,
 }: Props) {
   const [patientTranscript, setPatientTranscript] = useState('');
@@ -96,6 +125,15 @@ export default function CallReportReview({
           setDoctorTranscript(data.doctor_transcript || '');
           setMergedTranscript(data.merged_transcript || '');
           setDraftNote(data.draft_note || '');
+          const savedDescription = data.description || description;
+          if (savedDescription && savedDescription !== 'Not confirmed') {
+            setReport((current) => ({
+              ...current,
+              what_happened: data.approved_report?.what_happened
+                || data.draft_report?.what_happened
+                || savedDescription,
+            }));
+          }
           const originalAiReport = data.ai_draft_report || emptyReport();
           setAiDraftReport(originalAiReport);
           setAiDraftNote(data.ai_draft_note || '');
@@ -150,8 +188,8 @@ export default function CallReportReview({
           job = data;
         }
         if (!active) return;
-        setPatientTranscript(job.patient_transcript?.text || '');
-        setDoctorTranscript(job.doctor_transcript?.text || '');
+        setPatientTranscript(formatBilingualTranscript(job.patient_transcript));
+        setDoctorTranscript(formatBilingualTranscript(job.doctor_transcript));
         setMergedTranscript(job.merged_transcript || '');
         setDraftNote(job.draft_note || '');
         const aiReport = { ...emptyReport(), ...job.draft_report };
@@ -259,7 +297,7 @@ export default function CallReportReview({
   const retryTranscription = () => {
     if (
       !window.confirm(
-        'Re-transcribe in English and replace the current transcript fields? Your audio is still temporary in this browser.',
+        'Re-transcribe in the original language and English, replacing the current transcript fields? Your audio is still temporary in this browser.',
       )
     ) {
       return;
@@ -282,9 +320,10 @@ export default function CallReportReview({
             aria-hidden="true"
             className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#cbd5e1] border-t-[#0f766e]"
           />
-          <h1 className="mt-5 text-xl font-bold">Preparing English transcript</h1>
+          <h1 className="mt-5 text-xl font-bold">Preparing bilingual transcript</h1>
           <p className="mt-2 text-sm text-[#475569]">
-            AI is processing the patient and doctor recordings. This may take a few minutes.
+            AI is preparing each original-language transcript and its English version.
+            This may take a few minutes.
           </p>
           <p className="mt-2 text-xs text-[#64748b]">
             Keep this page open. You can review and correct the transcript before saving.
@@ -343,16 +382,20 @@ export default function CallReportReview({
           <div className="space-y-4 rounded-xl border border-[#d0d5dd] bg-white p-5">
             <h2 className="text-lg font-semibold">Separate transcripts</h2>
             <label className="block text-sm font-medium">
-              Patient transcript (English translation)
+              Patient transcript (original language + English)
               <textarea disabled={Boolean(approved)} value={patientTranscript} onChange={(event) => setPatientTranscript(event.target.value)} rows={5} className="mt-1 w-full rounded-md border border-[#cbd5e1] p-3 font-normal disabled:bg-slate-50" placeholder="Not confirmed" />
             </label>
             <label className="block text-sm font-medium">
-              Doctor transcript (English translation)
+              Doctor transcript (original language + English)
               <textarea disabled={Boolean(approved)} value={doctorTranscript} onChange={(event) => setDoctorTranscript(event.target.value)} rows={5} className="mt-1 w-full rounded-md border border-[#cbd5e1] p-3 font-normal disabled:bg-slate-50" placeholder="Not confirmed" />
             </label>
             <label className="block text-sm font-medium">
-              Combined transcript, in time order (English translation)
+              Combined transcript, in time order (English; sentence-formatted)
               <textarea disabled={Boolean(approved)} value={mergedTranscript} onChange={(event) => setMergedTranscript(event.target.value)} rows={6} className="mt-1 w-full rounded-md border border-[#cbd5e1] p-3 font-normal disabled:bg-slate-50" placeholder="Not confirmed" />
+              <span className="mt-1 block text-xs font-normal text-[#64748b]">
+                Adjacent speech segments are joined and punctuation is added; words are not rewritten.
+                Check every phrase against the recording.
+              </span>
             </label>
             <label className="block text-sm font-medium">
               AI draft note
@@ -383,7 +426,7 @@ export default function CallReportReview({
                   onClick={retryTranscription}
                   className="rounded-lg border border-amber-600 px-4 py-2.5 text-sm font-semibold text-amber-800 disabled:opacity-50"
                 >
-                  Re-transcribe in English
+                  Re-transcribe in both languages
                 </button>
               )}
             {approved && (

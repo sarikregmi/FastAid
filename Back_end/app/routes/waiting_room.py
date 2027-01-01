@@ -44,6 +44,8 @@ def _call_data(call, doctor_name):
         "room_url": f"https://meet.jit.si/{call.room_id}",
         "call_type": call.call_type,
         "doctor_name": doctor_name,
+        "patient_name": call.patient_name,
+        "description": call.patient_description or "Not confirmed",
     }
 
 
@@ -78,11 +80,16 @@ def create_waiting_call():
     if call_type not in {"audio", "video"}:
         return jsonify({"error": "call_type must be audio or video."}), 400
 
+    description = data.get("description", "Not confirmed")
+    if not isinstance(description, str) or len(description.strip()) > 5000:
+        return jsonify({"error": "description must be a string of at most 5000 characters."}), 400
+
     ticket = secrets.token_urlsafe(32)
     waiting_call = WaitingCall(
         ticket_hash=_ticket_hash(ticket),
         patient_name=patient_name.strip(),
         patient_phone=patient_phone.strip(),
+        description=description.strip() or "Not confirmed",
         call_type=call_type,
     )
     db.session.add(waiting_call)
@@ -110,6 +117,7 @@ def list_waiting_calls():
                 {
                     "id": waiting_call.id,
                     "patient_name": waiting_call.patient_name,
+                    "description": waiting_call.description or "Not confirmed",
                     "call_type": waiting_call.call_type,
                     "created_at": waiting_call.created_at.isoformat(),
                     "position": position,
@@ -148,6 +156,7 @@ def volunteer_for_call(waiting_call_id):
     call = Call(
         doctor_id=doctor.id,
         patient_name=waiting_call.patient_name,
+        patient_description=waiting_call.description or "Not confirmed",
         room_id="FastAid-" + uuid.uuid4().hex,
         call_type=waiting_call.call_type,
     )
