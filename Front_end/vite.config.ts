@@ -2,13 +2,32 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, type Connect} from 'vite';
+
+const redirectToLogin: Connect.NextHandleFunction = (request, response, next) => {
+  const pathname = request.url?.split('?')[0];
+  if (pathname === '/' || pathname === '/index.html') {
+    response.writeHead(302, {Location: '/login.html'});
+    response.end();
+    return;
+  }
+  next();
+};
 
 export default defineConfig(() => {
   return {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'login-page-root-redirect',
+        configureServer(server) {
+          server.middlewares.use(redirectToLogin);
+        },
+        configurePreviewServer(server) {
+          server.middlewares.use(redirectToLogin);
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -39,7 +58,13 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      rollupOptions: {
+        input: path.resolve(__dirname, 'login.html'),
+      },
+    },
     server: {
+      open: '/login.html',
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
